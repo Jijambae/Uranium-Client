@@ -1,0 +1,390 @@
+package com.example.client.gui;
+
+import com.example.client.core.ClientCore;
+import com.example.client.module.Module;
+import com.example.client.module.ModuleCategory;
+import com.example.client.setting.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Uranium-inspired client-wide ClickGUI. Keeps module logic independent from presentation. */
+public final class ClickGuiScreen extends Screen {
+    private static final int SIDEBAR = 220;
+    private static final int HEADER = 78;
+    private static final int CARD_H = 58;
+    private static final int CARD_GAP = 12;
+    private static final int ACCENT = 0xFFB36BFF;
+    private static final int PANEL = 0xF909080F;
+    private static final int CARD = 0xB9100E17;
+    private static final int CARD_HOVER = 0xE51A1722;
+    private static final int MUTED = 0xFF898393;
+
+    private ModuleCategory selectedCategory = ModuleCategory.COMBAT;
+    private final List<Module> visibleModules = new ArrayList<>();
+    private EditBox searchBox;
+    private int scroll;
+    private Module settingsModule;
+    private int settingsScroll;
+    private KeybindSetting listeningKeybind;
+
+    public ClickGuiScreen() { super(Component.literal("Client")); }
+
+    @Override protected void init() {
+        int panelW = Math.min(1080, width - 28);
+        int panelLeft = (width - panelW) / 2;
+        int panelH = Math.min(620, height - 20);
+        int panelTop = (height - panelH) / 2;
+        // Keep the search field on its own row below the complete brand block.
+        // The previous +48 offset overlapped the bottom of the logo badge.
+        searchBox = new EditBox(font, panelLeft + 42, panelTop + 64,
+                SIDEBAR - 62, 24, Component.literal("Search modules"));
+        searchBox.setMaxLength(64);
+        searchBox.setHint(Component.literal("Search modules..."));
+        addRenderableWidget(searchBox);
+    }
+
+    @Override public void extractRenderState(GuiGraphicsExtractor g) {
+        int screenW = g.guiWidth(), screenH = g.guiHeight();
+        g.fill(0, 0, screenW, screenH, 0xD9000000);
+        // Low-contrast ambient purple glow, built from translucent rounded layers.
+        roundRect(g, screenW / 2 - 430, screenH / 2 - 250, screenW / 2 + 430, screenH / 2 + 300, 180, 0x083F1760);
+        roundRect(g, screenW / 2 - 350, screenH / 2 - 190, screenW / 2 + 350, screenH / 2 + 230, 150, 0x0C401A62);
+        roundRect(g, screenW / 2 - 270, screenH / 2 - 130, screenW / 2 + 270, screenH / 2 + 160, 120, 0x0D51206F);
+
+        int w = Math.min(1080, screenW - 28);
+        int h = Math.min(620, screenH - 20);
+        int left = (screenW - w) / 2;
+        int top = (screenH - h) / 2;
+        int right = left + w, bottom = top + h;
+
+        // Main rounded shell and quiet outline.
+        roundRect(g, left - 1, top - 1, right + 1, bottom + 1, 18, 0xFF30283A);
+        roundRect(g, left, top, right, bottom, 17, 0xF909080F);
+        roundRect(g, left + 1, top + 1, left + SIDEBAR, bottom - 1, 16, 0xF90A0910);
+        g.fill(left + SIDEBAR, top + 16, left + SIDEBAR + 1, bottom - 16, 0x553A3344);
+
+        // Sidebar brand.
+        roundRect(g, left + 20, top + 18, left + 58, top + 56, 11, ACCENT);
+        roundRect(g, left + 23, top + 21, left + 55, top + 53, 9, 0xFF17111F);
+        GuiText.semibold(g, font, "U", left + 35, top + 31, 0xFFF8F4FF);
+        GuiText.bold(g, font, "CLIENT", left + 70, top + 22, 0xFFF3F1FA);
+        GuiText.draw(g, font, "UTILITY  /  FABRIC", left + 70, top + 38, MUTED);
+
+        // Search field: Lucide-style magnifier sits in its own padded gutter.
+        drawIcon(g, "search", left + 21, top + 69, 16, 0xFF898393);
+        g.fill(left + 20, top + 108, left + SIDEBAR - 20, top + 109, 0x443D3547);
+
+        int navY = top + 132;
+        for (ModuleCategory category : ModuleCategory.values()) {
+            boolean active = category == selectedCategory && settingsModule == null;
+            if (active) {
+                roundRect(g, left + 12, navY - 7, left + SIDEBAR - 14, navY + 27, 11, 0xFF21172D);
+                roundRect(g, left + 12, navY - 7, left + 15, navY + 27, 2, ACCENT);
+            }
+            drawCategoryIcon(g, left + 27, navY + 1, category, active ? ACCENT : 0xFF898393);
+            GuiText.medium(g, font, categoryLabel(category), left + 51, navY + 5,
+                    active ? 0xFFF4EAFE : 0xFFB5B0BD);
+            navY += 41;
+        }
+
+        // Small footer with actual local player name when available.
+        g.fill(left + 18, bottom - 76, left + SIDEBAR - 18, bottom - 75, 0x553F354B);
+        String playerName = Minecraft.getInstance().player == null ? "PLAYER" : Minecraft.getInstance().player.getName().getString();
+        GuiText.semibold(g, font, trim(playerName, 18), left + 20, bottom - 61, 0xFFF1EDF7);
+        GuiText.draw(g, font, "MINECRAFT  /  26.4", left + 20, bottom - 42, MUTED);
+        GuiText.draw(g, font, "RIGHT SHIFT  ·  CLOSE", left + 20, bottom - 25, 0xFF777180);
+
+        // Content header.
+        String title = settingsModule == null ? categoryLabel(selectedCategory) : settingsModule.getName();
+        GuiText.bold(g, font, title.toUpperCase(Locale.ROOT), left + SIDEBAR + 28, top + 25, 0xFFF5F1FA);
+        GuiText.draw(g, font, settingsModule == null ? "Modules" : "Module settings",
+                left + SIDEBAR + 28, top + 45, MUTED);
+        g.fill(left + SIDEBAR + 28, top + HEADER, right - 28, top + HEADER + 1, 0x443D3547);
+
+        if (settingsModule == null) renderModuleCards(g, left, top, right, bottom);
+        else renderSettings(g, left, top, right, bottom);
+        super.extractRenderState(g);
+    }
+
+    private void renderModuleCards(GuiGraphicsExtractor g, int left, int top, int right, int bottom) {
+        visibleModules.clear();
+        String query = searchBox == null ? "" : searchBox.getValue().trim().toLowerCase(Locale.ROOT);
+        for (Module module : ClientCore.getModuleManager().getModules()) {
+            if (!query.isEmpty()) {
+                if (!module.getName().toLowerCase(Locale.ROOT).contains(query)
+                        && !module.getDescription().toLowerCase(Locale.ROOT).contains(query)
+                        && !module.getId().toLowerCase(Locale.ROOT).contains(query)) continue;
+            } else if (module.getCategory() != selectedCategory) continue;
+            visibleModules.add(module);
+        }
+        int contentLeft = left + SIDEBAR + 28;
+        int contentTop = top + HEADER + 22;
+        int contentW = right - contentLeft - 22;
+        int colGap = 14;
+        int cardW = (contentW - colGap) / 2;
+        int rows = Math.max(1, (bottom - contentTop - 16 + CARD_GAP) / (CARD_H + CARD_GAP));
+        int start = scroll * 2;
+        for (int i = start; i < Math.min(visibleModules.size(), start + rows * 2); i++) {
+            Module module = visibleModules.get(i);
+            int local = i - start;
+            int col = local % 2, row = local / 2;
+            int x = contentLeft + col * (cardW + colGap);
+            int y = contentTop + row * (CARD_H + CARD_GAP);
+            roundRect(g, x, y, x + cardW, y + CARD_H, 12, CARD);
+            roundRect(g, x, y, x + cardW, y + CARD_H, 12, 0x443B3545);
+            roundRect(g, x + 1, y + 1, x + cardW - 1, y + CARD_H - 1, 11, 0xE50D0B13);
+            if (module.isEnabled()) roundRect(g, x + 1, y + 10, x + 4, y + CARD_H - 10, 2, ACCENT);
+            drawModuleIcon(g, module.getId(), x + 17, y + 20, 16, module.isEnabled() ? ACCENT : 0xFF9A94A5);
+            GuiText.semibold(g, font, module.getName(), x + 43, y + 23, 0xFFF3F0F7);
+            int dotX = x + cardW - 27;
+            g.fill(dotX - 1, y + 21, dotX + 17, y + 39, 0xFF34313B);
+            g.fill(dotX + 2, y + 24, dotX + 14, y + 36, module.isEnabled() ? ACCENT : 0xFF77727F);
+        }
+        if (visibleModules.isEmpty()) {
+            GuiText.draw(g, font, "No modules found", contentLeft + 8, contentTop + 12, MUTED);
+        }
+        int totalRows = (visibleModules.size() + 1) / 2;
+        GuiText.draw(g, font, "" + visibleModules.size() + " MODULES", contentLeft, bottom - 19, MUTED);
+        if (totalRows > rows) GuiText.draw(g, font, "Scroll to browse  •  " + (scroll + 1) + "/" + Math.max(1, totalRows - rows + 1), right - 205, bottom - 19, MUTED);
+    }
+
+    private void renderSettings(GuiGraphicsExtractor g, int left, int top, int right, int bottom) {
+        int x = left + SIDEBAR + 22, y = top + HEADER + 18;
+        int w = right - x - 22;
+        roundRect(g, x, y, x + w, y + 54, 12, CARD);
+        roundRect(g, x + 1, y + 10, x + 4, y + 44, 2, ACCENT);
+        drawIcon(g, "sliders-horizontal", x + 14, y + 18, 16, ACCENT);
+        GuiText.semibold(g, font, settingsModule.getName(), x + 38, y + 19, 0xFFF5F2FB);
+        int sy = y + 66;
+        List<Setting<?>> settings = settingsModule.getSettings();
+        for (int i = settingsScroll; i < Math.min(settings.size(), settingsScroll + Math.max(1, (bottom - sy - 35) / 35)); i++) {
+            Setting<?> setting = settings.get(i);
+            int rowY = sy + (i - settingsScroll) * 35;
+            roundRect(g, x, rowY, x + w, rowY + 30, 8, CARD);
+            GuiText.medium(g, font, setting.getName(), x + 14, rowY + 10, 0xFFEDEAF4);
+            String value = settingValue(setting);
+            g.fill(x + w - 154, rowY + 5, x + w - 12, rowY + 25, 0xFF25212F);
+            GuiText.draw(g, font, trim(value, 20), x + w - 146, rowY + 11, setting.isAvailable() ? ACCENT : MUTED);
+        }
+        GuiText.draw(g, font, "CLICK TO CHANGE  ·  RIGHT CLICK / ESC TO RETURN", x, bottom - 20, MUTED);
+    }
+
+    private String settingValue(Setting<?> s) {
+        if (s instanceof BooleanSetting b) return b.getValue() ? "ON" : "OFF";
+        if (s instanceof NumberSetting n) return String.format(Locale.ROOT, "%.2f", n.getValue());
+        if (s instanceof ModeSetting m) return m.getValue();
+        if (s instanceof ColorSetting c) return String.format("#%06X", c.getValue() & 0xFFFFFF);
+        if (s instanceof KeybindSetting k) {
+            if (listeningKeybind == k) return "Press a key...";
+            return k.getValue() == KeybindSetting.UNBOUND ? "Unbound" : "Key " + k.getValue();
+        }
+        if (s instanceof StringSetting st) return trim(st.getValue(), 20);
+        return String.valueOf(s.getValue());
+    }
+
+    private String categoryLabel(ModuleCategory c) {
+        return switch (c) {
+            case COMBAT -> "Combat"; case MOVEMENT -> "Movement"; case PLAYER -> "Player";
+            case RENDER -> "Visuals"; case MISC -> "Misc"; case WORLD -> "World"; case HUD -> "HUD";
+        };
+    }
+    private String trim(String s, int max) { return s.length() <= max ? s : s.substring(0, Math.max(1, max - 1)) + "…"; }
+
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (super.mouseClicked(event, doubleClick)) return true;
+        // Keep hit-testing geometry identical to the dimensions used by rendering.
+        int w = Math.min(1080, width - 28), h = Math.min(620, height - 20);
+        int left = (width - w) / 2, top = (height - h) / 2, right = left + w, bottom = top + h;
+        double mx = event.x(), my = event.y();
+        if (event.button() == 2 && settingsModule != null) { listeningKeybind = null; settingsModule = null; return true; }
+        if (event.button() != 1) return false;
+
+        if (mx >= left + 9 && mx < left + SIDEBAR - 9 && my >= top + 125 && my < top + 125 + ModuleCategory.values().length * 41) {
+            int index = (int)((my - (top + 125)) / 41);
+            selectedCategory = ModuleCategory.values()[index]; scroll = 0; settingsModule = null;
+            if (searchBox != null) searchBox.setValue("");
+            return true;
+        }
+
+        if (settingsModule != null) {
+            int contentLeft = left + SIDEBAR + 22, sy = top + HEADER + 18 + 66;
+            int index = settingsScroll + (int)((my - sy) / 35);
+            if (my >= sy && index >= 0 && index < settingsModule.getSettings().size()) {
+                changeSetting(settingsModule.getSettings().get(index), event.button()); return true;
+            }
+            return true;
+        }
+
+        int contentLeft = left + SIDEBAR + 28, contentTop = top + HEADER + 22;
+        int contentW = right - contentLeft - 22, cardW = (contentW - 14) / 2;
+        int localX = (int)mx - contentLeft;
+        int col = localX < cardW ? 0 : 1;
+        int row = ((int)my - contentTop) / (CARD_H + CARD_GAP);
+        int index = scroll * 2 + row * 2 + col;
+        int cardX = contentLeft + col * (cardW + 14), cardY = contentTop + row * (CARD_H + CARD_GAP);
+        if (mx >= cardX && mx <= cardX + cardW && my >= cardY && my <= cardY + CARD_H && index >= 0 && index < visibleModules.size()) {
+            Module module = visibleModules.get(index);
+            if (event.button() == 1) {
+                if (mx >= cardX + cardW - 42) {
+                    ClientCore.getModuleManager().toggle(module.getId());
+                } else {
+                    if (module.getId().equals("xray")) Minecraft.getInstance().setScreenAndShow(new XrayMenuScreen());
+                    else { settingsModule = module; settingsScroll = 0; }
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void changeSetting(Setting<?> setting, int button) {
+        if (!setting.isAvailable()) return;
+        if (setting instanceof KeybindSetting keybind) { listeningKeybind = keybind; return; }
+        if (setting instanceof BooleanSetting b) b.setValue(!b.getValue());
+        else if (setting instanceof NumberSetting n) {
+            double step = (n.getMax() - n.getMin()) / 20.0;
+            double next = n.getValue() + (button == 1 ? step : -step);
+            n.setValue(Math.max(n.getMin(), Math.min(n.getMax(), next)));
+        } else if (setting instanceof ModeSetting m) {
+            List<String> options = m.getOptions(); int idx = options.indexOf(m.getValue());
+            m.setValue(options.get((idx + 1) % options.size()));
+        } else if (setting instanceof ColorSetting c) {
+            int[] colors = {0xFF55AAFF, 0xFF55DD77, 0xFFFFCC44, 0xFFFF5577, 0xFFBB77FF, 0xFFFFFFFF};
+            int idx = 0; for (int i = 0; i < colors.length; i++) if (colors[i] == c.getValue()) idx = i;
+            c.setValue(colors[(idx + 1) % colors.length]);
+        }
+    }
+
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (settingsModule != null) {
+            int max = Math.max(0, settingsModule.getSettings().size() - 8);
+            settingsScroll = Math.max(0, Math.min(max, settingsScroll - (int)Math.signum(verticalAmount)));
+        } else {
+            int rows = Math.max(1, (Math.min(620, height - 20) - HEADER - 48) / (CARD_H + CARD_GAP));
+            int max = Math.max(0, (visibleModules.size() + 1) / 2 - rows);
+            scroll = Math.max(0, Math.min(max, scroll - (int)Math.signum(verticalAmount)));
+        }
+        return true;
+    }
+
+    /**
+     * Rounded rectangle with antialiased side coverage. The previous integer
+     * ceil() inset produced visibly stepped corners at GUI scale 1. Sampling
+     * each scanline four times and alpha-blending the two boundary pixels
+     * gives a much smoother curve without relying on external textures.
+     */
+    private static void roundRect(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int radius, int color) {
+        int r = Math.max(1, Math.min(radius, Math.min((x2 - x1) / 2, (y2 - y1) / 2)));
+        final int samples = 4;
+        for (int y = y1; y < y2; y++) {
+            double insetSum = 0.0;
+            for (int sample = 0; sample < samples; sample++) {
+                double py = y + (sample + 0.5) / samples;
+                double dy;
+                if (py < y1 + r) dy = (y1 + r) - py;
+                else if (py > y2 - r) dy = py - (y2 - r);
+                else dy = 0.0;
+                double inset = dy <= 0.0 ? 0.0 : r - Math.sqrt(Math.max(0.0, r * r - dy * dy));
+                insetSum += inset;
+            }
+            double left = x1 + insetSum / samples;
+            double right = x2 - insetSum / samples;
+            int first = (int)Math.floor(left);
+            int last = (int)Math.ceil(right) - 1;
+            int fullStart = (int)Math.ceil(left);
+            int fullEnd = (int)Math.floor(right);
+
+            if (fullEnd > fullStart) g.fill(fullStart, y, fullEnd, y + 1, color);
+            if (fullStart > first) {
+                float coverage = (float)(fullStart - left);
+                if (coverage > 0.0f) g.fill(first, y, first + 1, y + 1, multiplyAlpha(color, coverage));
+            }
+            if (last >= fullEnd) {
+                float coverage = (float)(right - Math.floor(right));
+                if (coverage > 0.0f) g.fill(last, y, last + 1, y + 1, multiplyAlpha(color, coverage));
+            }
+        }
+    }
+
+    private static int multiplyAlpha(int color, float coverage) {
+        int alpha = (color >>> 24) & 0xFF;
+        int scaled = Math.max(0, Math.min(255, Math.round(alpha * coverage)));
+        return (color & 0x00FFFFFF) | (scaled << 24);
+    }
+
+    // Original Lucide SVG assets rasterized to transparent PNG textures.
+    // Geometry is not recreated in Java; Minecraft draws the bundled source assets.
+    private static void drawCategoryIcon(GuiGraphicsExtractor g, int x, int y, ModuleCategory category, int color) {
+        String name = switch (category) {
+            case COMBAT -> "swords";
+            case MOVEMENT -> "move";
+            case PLAYER -> "user-round";
+            case RENDER -> "eye";
+            case MISC -> "layers";
+            case WORLD -> "globe";
+            case HUD -> "panels-top-left";
+        };
+        drawIcon(g, name, x, y, 16, color);
+    }
+
+    private static void drawModuleIcon(GuiGraphicsExtractor g, String id, int x, int y, int size, int color) {
+        String icon = switch (id.toLowerCase(Locale.ROOT)) {
+            case "killaura", "kill_aura" -> "swords";
+            case "aim_assist", "aimassist" -> "crosshair";
+            case "autoclicker", "auto_clicker" -> "mouse-pointer-click";
+            case "triggerbot", "trigger_bot" -> "target";
+            case "target_hud", "targethud" -> "scan-eye";
+            case "xray" -> "scan";
+            case "fullbright" -> "sun";
+            case "zoom" -> "focus";
+            case "coordinates" -> "map-pin";
+            case "fps_counter" -> "gauge";
+            case "speed_display" -> "activity";
+            case "armor_hud" -> "shield";
+            case "watermark" -> "badge";
+            case "world_info" -> "globe";
+            case "sprint" -> "footprints";
+            case "auto_respawn" -> "refresh-ccw";
+            default -> "circle-dot";
+        };
+        drawIcon(g, icon, x, y, size, color);
+    }
+
+    private static void drawIcon(GuiGraphicsExtractor g, String name, int x, int y, int size, int color) {
+        Identifier texture = Identifier.fromNamespaceAndPath("template-mod", "textures/gui/icons/" + name + ".png");
+        g.blit(GuiPipeline.TEXTURED, texture, x, y, 0.0F, 0.0F, size, size, 16, 16, color);
+    }
+
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        if (listeningKeybind != null) {
+            // Escape cancels capture; Backspace/Delete explicitly unbind the module.
+            if (event.key() == 256) {
+                listeningKeybind = null;
+                return true;
+            }
+            if (event.key() == 259 || event.key() == 261) {
+                listeningKeybind.setValue(KeybindSetting.UNBOUND);
+                listeningKeybind = null;
+                return true;
+            }
+            if (event.key() >= 0) {
+                listeningKeybind.setValue(event.key());
+                listeningKeybind = null;
+                return true;
+            }
+        }
+        if (settingsModule != null && event.key() == 256) { settingsModule = null; return true; }
+        return super.keyPressed(event);
+    }
+    @Override public boolean isPauseScreen() { return false; }
+}
