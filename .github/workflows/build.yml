@@ -63,13 +63,26 @@ jobs:
         working-directory: desktop-controller
         run: npm install
 
-      - name: Build Tauri installer
+      - name: Build frontend
         working-directory: desktop-controller
+        run: npm run build
+
+      - name: Check Tauri Rust backend
+        working-directory: desktop-controller
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Build signed Windows updater bundle
+        if: github.event_name == 'push'
+        working-directory: desktop-controller
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri -- build --bundles nsis
 
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v7
+      - name: Upload signed Windows bundles
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
         with:
-          name: Uranium-Control-Windows-Installer
-          path: desktop-controller/src-tauri/target/release/bundle/nsis/*.exe
+          name: Uranium-Control-Windows-Updater
+          path: desktop-controller/src-tauri/target/release/bundle/nsis/*
           if-no-files-found: error

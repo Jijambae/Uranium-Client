@@ -1,0 +1,31 @@
+.desktop-updater-panel{margin:0 0 14px;padding:13px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:11px;background:linear-gradient(135deg,rgba(141,124,255,.09),rgba(255,255,255,.02))}
+.desktop-updater-top,.desktop-updater-title,.desktop-updater-versions,.desktop-updater-progress-label,.desktop-updater-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.desktop-updater-title{justify-content:flex-start}
+.desktop-updater-title>div{display:grid;gap:3px}
+.desktop-updater-title b{font-size:12px}
+.desktop-updater-title small,.desktop-updater-actions span,.desktop-updater-progress small{font-size:10px;color:var(--muted,#9298a5)}
+.desktop-updater-icon{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:rgba(141,124,255,.15);color:#aa9cff}
+.desktop-updater-badge{font-size:9px;font-weight:800;letter-spacing:.07em;color:var(--muted,#9298a5)}
+.desktop-updater-badge.available{color:#e8b65c}.desktop-updater-badge.current{color:#69c995}.desktop-updater-badge.error{color:#ed8585}
+.desktop-updater-versions{justify-content:flex-start;flex-wrap:wrap;margin:12px 0;color:var(--muted,#9298a5);font-size:11px}
+.desktop-updater-versions b{color:var(--text,#f3f3f5)}
+.desktop-updater-message{display:flex;align-items:center;gap:7px;margin:9px 0;color:var(--muted,#9298a5);font-size:11px;line-height:1.45}
+.desktop-updater-message.success{color:#69c995}.desktop-updater-message.available{color:#e8b65c}
+.desktop-updater-notes{margin:8px 0;color:var(--muted,#9298a5);font-size:11px;line-height:1.5;white-space:pre-wrap}
+.desktop-updater-confirm{margin-top:10px;padding:10px;border-radius:9px;background:rgba(232,182,92,.08);border:1px solid rgba(232,182,92,.24)}
+.desktop-updater-confirm p{margin:0 0 10px;color:var(--text,#f3f3f5);font-size:11px;line-height:1.5}
+.desktop-updater-confirm>div{display:flex;gap:8px}
+.desktop-updater-install,.desktop-updater-later{padding:8px 11px;border-radius:8px;font:inherit;font-size:11px;font-weight:650;cursor:pointer}
+.desktop-updater-install{border:1px solid var(--accent,#8d7cff);background:var(--accent,#8d7cff);color:white}
+.desktop-updater-later{border:1px solid var(--border,rgba(255,255,255,.12));background:transparent;color:var(--text,#f3f3f5)}
+.desktop-updater-progress{margin:12px 0}
+.desktop-updater-progress-label{font-size:11px;color:var(--text,#f3f3f5)}
+.desktop-updater-progress-track{height:7px;margin:8px 0;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.desktop-updater-progress-track>div{height:100%;border-radius:inherit;background:var(--accent,#8d7cff);transition:width .18s ease}
+.desktop-updater-error{display:flex;gap:8px;margin:10px 0;color:#ed8585;font-size:11px;line-height:1.45}
+.desktop-updater-error small{display:block;margin-top:4px;color:var(--muted,#9298a5)}
+.desktop-updater-actions{margin-top:10px;padding-top:9px;border-top:1px solid var(--border,rgba(255,255,255,.08))}
+.desktop-updater-check{display:inline-flex;align-items:center;gap:6px;padding:7px 9px;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:8px;background:transparent;color:var(--text,#f3f3f5);font:inherit;font-size:10px;cursor:pointer}
+.desktop-updater-check:disabled{opacity:.5;cursor:wait}
+
+.update-mod-heading{margin:4px 0 8px;color:var(--muted,#9298a5);font-size:10px;font-weight:800;letter-spacing:.08em}

@@ -217,7 +217,7 @@ export async function checkForUpdates(): Promise<ComponentUpdate[]> {
     );
   }
 
-  const components: UpdateComponent[] = ["desktop", "mod"];
+  const components: UpdateComponent[] = ["mod"];
 
   const checks = await Promise.all(
     components.map(async (component) => {
