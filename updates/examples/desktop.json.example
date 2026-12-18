@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "component": "desktop",
+  "channel": "stable",
+  "version": "REPLACE_WITH_REAL_VERSION",
+  "publishedAt": "REPLACE_WITH_REAL_UTC_TIMESTAMP",
+  "notes": "REPLACE_WITH_REAL_RELEASE_NOTES",
+  "downloadUrl": "REPLACE_WITH_REAL_GITHUB_RELEASE_ASSET_URL",
+  "sha256": "REPLACE_WITH_REAL_64_CHARACTER_SHA256"
+}

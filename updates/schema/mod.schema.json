@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Jijambae/Uranium-Client/main/updates/schema/mod.schema.json",
+  "title": "Uranium Stable Fabric Mod Update Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "component",
+    "channel",
+    "version",
+    "publishedAt",
+    "notes",
+    "downloadUrl",
+    "sha256",
+    "minecraftVersion",
+    "fabricLoader",
+    "modId"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "component": {
+      "const": "mod"
+    },
+    "channel": {
+      "const": "stable"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "publishedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "downloadUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://(github\\.com|objects\\.githubusercontent\\.com)/"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[A-Fa-f0-9]{64}$"
+    },
+    "minecraftVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fabricLoader": {
+      "type": "string",
+      "minLength": 1
+    },
+    "modId": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
