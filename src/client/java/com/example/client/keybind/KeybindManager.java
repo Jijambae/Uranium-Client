@@ -1,5 +1,6 @@
 package com.example.client.keybind;
 
+import com.example.TemplateMod;
 import com.example.client.gui.ClickGuiScreen;
 import com.example.client.event.EventBus;
 import com.example.client.event.KeyInputEvent;
@@ -31,10 +32,19 @@ public final class KeybindManager {
                     || clickGui.isConsumingKeyboardInput())) return;
         if (input.action() != KEY_PRESS_ACTION || input.event().repeat()) return;
 
-        int key = input.event().keycode(); // GLFW logical key code, shared with the desktop editor.
+        // Minecraft 26.4 reports the physical SDL scancode in KeyEvent.key().
+        // Stored settings remain GLFW values to preserve desktop/profile compatibility.
+        int pressedScancode = input.event().key();
+        TemplateMod.LOGGER.debug(
+                "Keybind input: physicalScancode={}, logicalKeycode={}, repeat={}",
+                pressedScancode, input.event().keycode(), input.event().repeat());
         for (Module module : moduleManager.getModules()) {
             int boundKey = module.getKeybindSetting().getValue();
-            if (boundKey != KeybindSetting.UNBOUND && boundKey == key) {
+            if (boundKey == KeybindSetting.UNBOUND) continue;
+            int boundScancode = KeyCodeAdapter.toMinecraftScancode(boundKey);
+            if (boundScancode == pressedScancode) {
+                TemplateMod.LOGGER.info("Keybind matched: module={}, GLFW={}, SDL-scancode={}",
+                        module.getId(), boundKey, pressedScancode);
                 moduleManager.toggle(module.getId());
             }
         }

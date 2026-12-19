@@ -3,7 +3,9 @@ package com.example.client.gui;
 import com.example.client.core.ClientCore;
 import com.example.client.module.Module;
 import com.example.client.module.ModuleCategory;
+import com.example.client.keybind.KeyCodeAdapter;
 import com.example.client.setting.*;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
@@ -385,23 +387,30 @@ public final class ClickGuiScreen extends Screen {
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         if (listeningKeybind != null) {
-            // Escape cancels capture; Backspace/Delete explicitly unbind the module.
-            if (event.keycode() == 256) {
+            // KeyEvent.key() is the physical SDL scancode in Minecraft 26.4.
+            // Convert it back to GLFW before persisting, matching Desktop Client values.
+            int physicalScancode = event.key();
+            if (physicalScancode == InputConstants.KEY_ESCAPE) {
                 listeningKeybind = null;
                 return true;
             }
-            if (event.keycode() == 259 || event.keycode() == 261) {
+            if (physicalScancode == InputConstants.KEY_BACKSPACE
+                    || physicalScancode == InputConstants.KEY_DELETE) {
                 listeningKeybind.setValue(KeybindSetting.UNBOUND);
                 listeningKeybind = null;
                 return true;
             }
-            if (event.keycode() >= 0) {
-                listeningKeybind.setValue(event.keycode());
+            int glfwKey = KeyCodeAdapter.toGlfwKey(physicalScancode);
+            if (glfwKey != KeybindSetting.UNBOUND) {
+                listeningKeybind.setValue(glfwKey);
                 listeningKeybind = null;
                 return true;
             }
         }
-        if (settingsModule != null && event.keycode() == 256) { settingsModule = null; return true; }
+        if (settingsModule != null && event.key() == InputConstants.KEY_ESCAPE) {
+            settingsModule = null;
+            return true;
+        }
         return super.keyPressed(event);
     }
     @Override public boolean isPauseScreen() { return false; }
