@@ -1,58 +1,58 @@
 {
-  "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Uranium Control",
-  "version": "0.2.1",
-  "identifier": "com.uranium.control",
-  "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
-  },
-  "app": {
-    "windows": [
-      {
-        "title": "Uranium Control",
-        "width": 1280,
-        "height": 820,
-        "minWidth": 960,
-        "minHeight": 640,
-        "resizable": true,
-        "center": true,
-        "decorations": false
-      }
-    ],
-    "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:8765 https://raw.githubusercontent.com https://github.com; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com"
-    }
-  },
-  "bundle": {
-    "active": true,
-    "createUpdaterArtifacts": true,
-    "targets": [
-      "nsis",
-      "msi"
-    ],
-    "icon": [
-      "icons/icon.ico"
-    ],
-    "windows": {
-      "nsis": {
-        "installMode": "currentUser",
-        "displayLanguageSelector": false,
-        "installerIcon": "icons/icon.ico"
-      }
-    }
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVCRjMyQ0E1MzIzNDM4NzEKUldSeE9EUXlwU3p6VzlKT1RaWm9udi9uUmRtdUgwU044eWd4SVJ6T0kwU0IyNjNxcHI5Z0habk8K",
-      "endpoints": [
-        "https://github.com/Jijambae/Uranium-Client/releases/latest/download/latest.json"
-      ],
-      "windows": {
-        "installMode": "passive"
-      }
-    }
-  }
+    "$schema":  "https://schema.tauri.app/config/2",
+    "productName":  "Uranium Control",
+    "version":  "0.2.1",
+    "identifier":  "com.uranium.control",
+    "build":  {
+                  "beforeDevCommand":  "npm run dev",
+                  "devUrl":  "http://127.0.0.1:1420",
+                  "beforeBuildCommand":  "npm run build",
+                  "frontendDist":  "../dist"
+              },
+    "app":  {
+                "windows":  [
+                                {
+                                    "title":  "Uranium Control",
+                                    "width":  1280,
+                                    "height":  820,
+                                    "minWidth":  960,
+                                    "minHeight":  640,
+                                    "resizable":  true,
+                                    "center":  true,
+                                    "decorations":  false
+                                }
+                            ],
+                "security":  {
+                                 "csp":  "default-src \u0027self\u0027; connect-src ipc: http://ipc.localhost ws://127.0.0.1:8765 https://raw.githubusercontent.com https://github.com; img-src \u0027self\u0027 asset: data:; style-src \u0027self\u0027 \u0027unsafe-inline\u0027 https://fonts.googleapis.com; font-src \u0027self\u0027 data: https://fonts.gstatic.com"
+                             }
+            },
+    "bundle":  {
+                   "active":  true,
+                   "createUpdaterArtifacts":  true,
+                   "targets":  [
+                                   "nsis",
+                                   "msi"
+                               ],
+                   "icon":  [
+                                "icons/icon.ico"
+                            ],
+                   "windows":  {
+                                   "nsis":  {
+                                                "installMode":  "currentUser",
+                                                "displayLanguageSelector":  false,
+                                                "installerIcon":  "icons/icon.ico"
+                                            }
+                               }
+               },
+    "plugins":  {
+                    "updater":  {
+                                    "pubkey":  "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJFN0ExRjk5N0ExNzBBQTAKUldTZ0NoZDZtUjk2dm5WQm1hNWZkZ2k3SXVaWi83NFFtTzVFdkE5VVZadmorRS83aU1HRTJhNW0K",
+                                    "endpoints":  [
+                                                      "https://github.com/Jijambae/Uranium-Client/releases/latest/download/latest.json"
+                                                  ],
+                                    "windows":  {
+                                                    "installMode":  "passive"
+                                                }
+                                }
+                }
 }
