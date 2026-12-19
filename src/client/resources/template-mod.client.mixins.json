@@ -5,6 +5,7 @@
 	"client": [
 		"ExampleClientMixin",
 		"KeyboardInputMixin",
+		"LevelChunkMixin",
 		"MouseInputMixin",
 		"LocalPlayerMixin"
 	],

@@ -23,11 +23,11 @@ public abstract class KeyboardInputMixin {
         KeyEvent event,
         CallbackInfo ci
     ) {
-        TemplateMod.LOGGER.info(
-            "Keyboard event: action={}, key={}, keycode={}",
+        TemplateMod.LOGGER.debug(
+            "Keyboard input: action={}, keycode={}, scancode={}",
             action,
-            event.key(),
-            event.keycode()
+            event.keycode(),
+            event.key()
         );
 
         ClientCore.getEventBus().post(

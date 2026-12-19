@@ -15,7 +15,7 @@ public final class ClickGuiController {
     private void onKeyInput(KeyInputEvent event) {
         if (event.action() == 1
                 && !event.event().repeat()
-                && event.event().key() == 229
+                && event.event().keycode() == 344
                 && minecraft.gui.screen() == null) {
 
             minecraft.setScreenAndShow(new ClickGuiScreen());

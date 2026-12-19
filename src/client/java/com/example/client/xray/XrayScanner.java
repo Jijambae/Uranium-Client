@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.registries.BuiltInRegistries;
 
 import java.util.ArrayDeque;
@@ -118,6 +119,51 @@ public final class XrayScanner {
         }
     }
 
+    /**
+     * Applies a client-world block update to the scanner's published or in-progress chunk cache.
+     * This keeps mined blocks from leaving stale outlines and makes newly placed selected blocks
+     * visible without waiting for the player to leave and re-enter the chunk.
+     */
+    public static synchronized void onBlockChanged(BlockPos pos, BlockState newState) {
+        if (pos == null || newState == null) return;
+        XrayModule module = XrayModule.getInstance();
+        if (module == null || !module.isEnabled()) return;
+
+        Minecraft mc = Minecraft.getInstance();
+        Identifier id = BuiltInRegistries.BLOCK.getKey(newState.getBlock());
+        long key = chunkKey(pos.getX() >> 4, pos.getZ() >> 4);
+
+        List<Found> cached = CHUNK_RESULTS.get(key);
+        if (cached != null) {
+            List<Found> updated = new ArrayList<>(cached);
+            updated.removeIf(found -> found.pos().equals(pos));
+            if (id != null && mc.player != null && matches(id, module)) {
+                double distance = Math.sqrt(mc.player.distanceToSqr(
+                        pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5));
+                updated.add(new Found(id, newState.getBlock().getName().getString(), pos.immutable(), distance));
+            }
+            CHUNK_RESULTS.put(key, List.copyOf(updated));
+            return;
+        }
+
+        // If this chunk is currently being scanned, reconcile the position only when its index
+        // has already passed. Otherwise the normal scan loop will read the updated block state.
+        for (ChunkScan scan : QUEUE) {
+            if (scan.key != key) continue;
+            int yIndex = pos.getY() - scan.minY;
+            if (yIndex < 0 || yIndex >= scan.maxY - scan.minY) return;
+            int scanIndex = (yIndex << 8) | ((pos.getZ() & 15) << 4) | (pos.getX() & 15);
+            if (scan.cursor > scanIndex) {
+                scan.found.removeIf(found -> found.pos().equals(pos));
+                if (id != null && mc.player != null && matches(id, module)) {
+                    double distance = Math.sqrt(mc.player.distanceToSqr(
+                            pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5));
+                    scan.found.add(new Found(id, newState.getBlock().getName().getString(), pos.immutable(), distance));
+                }
+            }
+            return;
+        }
+    }
     private static boolean matches(Identifier id, XrayModule module) {
         String path = id.getPath();
         boolean ore = path.contains("_ore") || path.endsWith("ore") || path.contains("ancient_debris");

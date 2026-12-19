@@ -47,7 +47,7 @@ public final class ClickGuiScreen extends Screen {
         // Keep the search field on its own row below the complete brand block.
         // The previous +48 offset overlapped the bottom of the logo badge.
         searchBox = new EditBox(font, panelLeft + 42, panelTop + 64,
-                SIDEBAR - 62, 24, Component.literal("Search modules"));
+                SIDEBAR - 90, 24, Component.literal("Search modules"));
         searchBox.setMaxLength(64);
         searchBox.setHint(Component.literal("Search modules..."));
         addRenderableWidget(searchBox);
@@ -82,6 +82,9 @@ public final class ClickGuiScreen extends Screen {
 
         // Search field: Lucide-style magnifier sits in its own padded gutter.
         drawIcon(g, "search", left + 21, top + 69, 16, 0xFF898393);
+        roundRect(g, left + SIDEBAR - 40, top + 64, left + SIDEBAR - 16, top + 88, 7, 0xFF211D29);
+        GuiText.medium(g, font, "×", left + SIDEBAR - 32, top + 70,
+                searchBox != null && !searchBox.getValue().isEmpty() ? ACCENT : MUTED);
         g.fill(left + 20, top + 108, left + SIDEBAR - 20, top + 109, 0x443D3547);
 
         int navY = top + 132;
@@ -206,6 +209,16 @@ public final class ClickGuiScreen extends Screen {
         int w = Math.min(1080, width - 28), h = Math.min(620, height - 20);
         int left = (width - w) / 2, top = (height - h) / 2, right = left + w, bottom = top + h;
         double mx = event.x(), my = event.y();
+        if (event.button() == 1
+                && mx >= left + SIDEBAR - 40 && mx <= left + SIDEBAR - 16
+                && my >= top + 64 && my <= top + 88) {
+            if (searchBox != null) {
+                searchBox.setValue("");
+                searchBox.setFocused(true);
+            }
+            scroll = 0;
+            return true;
+        }
         if (event.button() == 2 && settingsModule != null) { listeningKeybind = null; settingsModule = null; return true; }
         if (event.button() != 1) return false;
 
@@ -373,22 +386,22 @@ public final class ClickGuiScreen extends Screen {
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         if (listeningKeybind != null) {
             // Escape cancels capture; Backspace/Delete explicitly unbind the module.
-            if (event.key() == 256) {
+            if (event.keycode() == 256) {
                 listeningKeybind = null;
                 return true;
             }
-            if (event.key() == 259 || event.key() == 261) {
+            if (event.keycode() == 259 || event.keycode() == 261) {
                 listeningKeybind.setValue(KeybindSetting.UNBOUND);
                 listeningKeybind = null;
                 return true;
             }
-            if (event.key() >= 0) {
-                listeningKeybind.setValue(event.key());
+            if (event.keycode() >= 0) {
+                listeningKeybind.setValue(event.keycode());
                 listeningKeybind = null;
                 return true;
             }
         }
-        if (settingsModule != null && event.key() == 256) { settingsModule = null; return true; }
+        if (settingsModule != null && event.keycode() == 256) { settingsModule = null; return true; }
         return super.keyPressed(event);
     }
     @Override public boolean isPauseScreen() { return false; }

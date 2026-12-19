@@ -31,7 +31,7 @@ public final class KeybindManager {
                     || clickGui.isConsumingKeyboardInput())) return;
         if (input.action() != KEY_PRESS_ACTION || input.event().repeat()) return;
 
-        int key = input.event().key();
+        int key = input.event().keycode(); // GLFW logical key code, shared with the desktop editor.
         for (Module module : moduleManager.getModules()) {
             int boundKey = module.getKeybindSetting().getValue();
             if (boundKey != KeybindSetting.UNBOUND && boundKey == key) {
