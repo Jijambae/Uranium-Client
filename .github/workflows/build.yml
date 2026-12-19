@@ -59,6 +59,63 @@ jobs:
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
 
+      # Tauri downloads its own NSIS archive when it cannot locate makensis.exe.
+      # Locate the Chocolatey-installed compiler and expose its directory to later steps.
+      - name: Configure NSIS path
+        shell: pwsh
+        run: |
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $programFiles = [Environment]::GetFolderPath('ProgramFiles')
+
+          $searchRoots = @(
+            (Join-Path $programFilesX86 'NSIS'),
+            (Join-Path $programFiles 'NSIS'),
+            $env:NSISDIR,
+            (Join-Path $env:ChocolateyInstall 'lib\nsis')
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+
+          $makensisPath = $null
+
+          # First check the standard installation location.
+          foreach ($root in $searchRoots) {
+            $candidate = Join-Path $root 'makensis.exe'
+            if (Test-Path $candidate) {
+              $makensisPath = $candidate
+              break
+            }
+          }
+
+          # Fall back to PATH, then search only the known NSIS install folders.
+          if (-not $makensisPath) {
+            $command = Get-Command makensis.exe -ErrorAction SilentlyContinue
+            if ($command) {
+              $makensisPath = $command.Source
+            }
+          }
+
+          if (-not $makensisPath) {
+            foreach ($root in $searchRoots) {
+              $found = Get-ChildItem -Path $root -Filter 'makensis.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($found) {
+                $makensisPath = $found.FullName
+                break
+              }
+            }
+          }
+
+          if (-not $makensisPath) {
+            throw 'NSIS was installed, but makensis.exe was not found. Tauri would download its own NSIS archive.'
+          }
+
+          $nsisDirectory = Split-Path -Parent $makensisPath
+          "NSIS_PATH=$nsisDirectory" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Using NSIS compiler: $makensisPath"
+          Write-Host "NSIS_PATH=$nsisDirectory"
+          & $makensisPath /VERSION
+          if ($LASTEXITCODE -ne 0) {
+            throw "NSIS compiler check failed with exit code $LASTEXITCODE"
+          }
+
       - name: Install desktop dependencies
         working-directory: desktop-controller
         run: npm install
