@@ -81,3 +81,16 @@
 .search-clear-button:hover{border-color:#8068bf;background:#2a2340;color:#fff}
 .detail-close-button{width:32px;height:32px;flex:none;display:grid;place-items:center;border:1px solid #34394a;border-radius:8px;background:#191e2a;color:#aab0bf;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
 .detail-close-button:hover{border-color:#8068bf;background:#2a2340;color:#fff}
+/* Stage 29.6 — safe Fabric mod installer */
+.mod-installer{margin-top:12px;padding:12px;border:1px solid rgba(141,124,255,.25);border-radius:9px;background:rgba(141,124,255,.045)}
+.mod-installer>label{display:block;margin-bottom:7px;color:#a99aff;font-size:9px;font-weight:800;letter-spacing:1px}
+.mod-installer-path-row{display:flex;gap:7px;min-width:0}
+.mod-installer-path-row input{min-width:0;flex:1;padding:9px 10px;border:1px solid #34394a;border-radius:7px;background:#111520;color:#e5e7ee;font:inherit;font-size:10px}
+.mod-installer-path-row input:focus{outline:1px solid #8d7cff;border-color:#8d7cff}
+.mod-installer-path-row button{flex:none;padding:0 10px;border:1px solid #51457a;border-radius:7px;background:#211b31;color:#cbbaff;font:inherit;font-size:10px;font-weight:700;cursor:pointer}
+.mod-installer-path-row button:disabled{opacity:.45;cursor:default}
+.mod-installer-status{display:grid;gap:4px;margin-top:8px;color:#9da4b6;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.mod-installer-success{display:flex;align-items:flex-start;gap:7px;margin-top:9px;padding:9px;border:1px solid rgba(85,190,135,.25);border-radius:7px;background:rgba(55,155,100,.07);color:#83d6a5;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.mod-installer-success svg{flex:none;margin-top:1px}
+.mod-install-button{margin-top:10px}
+.mod-install-button:disabled{opacity:.55;cursor:wait}

@@ -185,8 +185,9 @@ async function fetchManifest(
 
 function toComponentUpdate(
   manifest: UpdateManifest,
+  currentVersions: Partial<Record<UpdateComponent, string>> = {},
 ): ComponentUpdate {
-  const currentVersion = CURRENT_VERSIONS[manifest.component];
+  const currentVersion = currentVersions[manifest.component] ?? CURRENT_VERSIONS[manifest.component];
   const comparison = compareVersions(
     manifest.version,
     currentVersion,
@@ -209,7 +210,7 @@ function toComponentUpdate(
  * component from being checked. The function throws only when neither
  * component could be checked successfully.
  */
-export async function checkForUpdates(): Promise<ComponentUpdate[]> {
+export async function checkForUpdates(currentVersions: Partial<Record<UpdateComponent, string>> = {}): Promise<ComponentUpdate[]> {
   if (!isUpdateRepositoryConfigured()) {
     throw new Error(
       "GitHub-репозиторий обновлений не настроен. " +
@@ -225,7 +226,7 @@ export async function checkForUpdates(): Promise<ComponentUpdate[]> {
         const manifest = await fetchManifest(component);
         return {
           component,
-          update: toComponentUpdate(manifest),
+          update: toComponentUpdate(manifest, currentVersions),
           error: null as string | null,
         };
       } catch (error) {
