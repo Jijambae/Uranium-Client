@@ -1,5 +1,6 @@
 package com.example.client.keybind;
 
+import com.example.client.gui.ClickGuiScreen;
 import com.example.client.event.EventBus;
 import com.example.client.event.KeyInputEvent;
 import com.example.client.module.Module;
@@ -22,9 +23,12 @@ public final class KeybindManager {
     }
 
     private void onKeyInput(KeyInputEvent input) {
-        // Do not toggle modules while the player is typing in chat or interacting with a screen.
-        // ClickGUI has its own key handling and remains independent from module keybinds.
-        if (Minecraft.getInstance().gui.screen() != null) return;
+        // Preserve normal text-entry screens, but allow module shortcuts from ClickGUI.
+        // The GUI itself tells us when a key is being captured or the search field is focused.
+        var screen = Minecraft.getInstance().gui.screen();
+        if (screen != null
+                && (!(screen instanceof ClickGuiScreen clickGui)
+                    || clickGui.isConsumingKeyboardInput())) return;
         if (input.action() != KEY_PRESS_ACTION || input.event().repeat()) return;
 
         int key = input.event().key();

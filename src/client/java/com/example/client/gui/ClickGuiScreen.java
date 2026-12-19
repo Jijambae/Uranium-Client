@@ -365,6 +365,11 @@ public final class ClickGuiScreen extends Screen {
         g.blit(GuiPipeline.TEXTURED, texture, x, y, 0.0F, 0.0F, size, size, 16, 16, color);
     }
 
+    /** True while ClickGUI is consuming keyboard input for key capture or text search. */
+    public boolean isConsumingKeyboardInput() {
+        return listeningKeybind != null || (searchBox != null && searchBox.isFocused());
+    }
+
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
         if (listeningKeybind != null) {
             // Escape cancels capture; Backspace/Delete explicitly unbind the module.

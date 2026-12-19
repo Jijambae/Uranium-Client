@@ -1,14 +1,18 @@
 {
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Default permissions for Uranium Control",
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "core:default",
-    "notification:default",
-    "updater:default",
-    "process:allow-restart"
-  ]
+    "$schema":  "../gen/schemas/desktop-schema.json",
+    "identifier":  "default",
+    "description":  "Default permissions for Uranium Control",
+    "windows":  [
+                    "main"
+                ],
+    "permissions":  [
+                        "core:default",
+                        "notification:default",
+                        "updater:default",
+                        "process:allow-restart",
+                        "core:window:allow-close",
+                        "core:window:allow-minimize",
+                        "core:window:allow-toggle-maximize",
+                        "core:window:allow-start-dragging"
+                    ]
 }
