@@ -376,7 +376,7 @@ public final class ClickGuiScreen extends Screen {
     }
 
     private static void drawIcon(GuiGraphicsExtractor g, String name, int x, int y, int size, int color) {
-        Identifier texture = Identifier.fromNamespaceAndPath("template-mod", "textures/gui/icons/" + name + ".png");
+        Identifier texture = Identifier.fromNamespaceAndPath("uranium-client", "textures/gui/icons/" + name + ".png");
         g.blit(GuiPipeline.TEXTURED, texture, x, y, 0.0F, 0.0F, size, size, 16, 16, color);
     }
 

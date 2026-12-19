@@ -8,7 +8,7 @@
     },
     {
       "type": "bitmap",
-      "file": "template-mod:font/inter_semibold.png",
+      "file": "uranium-client:font/inter_regular.png",
       "height": 11,
       "ascent": 9,
       "chars": [

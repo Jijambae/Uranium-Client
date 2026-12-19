@@ -1,18 +1,18 @@
 {
 	"schemaVersion": 1,
-	"id": "template-mod",
+	"id": "uranium-client",
 	"version": "${version}",
-	"name": "Template Mod",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"name": "Uranium Client",
+	"description": "Uranium Client: a modular Fabric client for Minecraft 26.4 with Uranium Control desktop integration.",
 	"authors": [
-		"Me!"
+		"Uranium"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://github.com/Jijambae/Uranium-Client",
+		"sources": "https://github.com/Jijambae/Uranium-Client"
 	},
 	"license": "CC0-1.0",
-	"icon": "assets/template-mod/icon.png",
+	"icon": "assets/uranium-client/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
@@ -23,9 +23,9 @@
 		]
 	},
 	"mixins": [
-		"template-mod.mixins.json",
+		"uranium-client.mixins.json",
 		{
-			"config": "template-mod.client.mixins.json",
+			"config": "uranium-client.client.mixins.json",
 			"environment": "client"
 		}
 	],

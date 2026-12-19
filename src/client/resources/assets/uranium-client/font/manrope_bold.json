@@ -8,7 +8,7 @@
     },
     {
       "type": "bitmap",
-      "file": "template-mod:font/manrope_medium.png",
+      "file": "uranium-client:font/manrope_bold.png",
       "height": 12,
       "ascent": 10,
       "chars": [

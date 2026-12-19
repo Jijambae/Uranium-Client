@@ -46,6 +46,6 @@ Do not use the example hash or example URL. Desktop and mod releases can be publ
 - Mod version: `1.0.0`
 - Minecraft version: `26.4`
 - Fabric Loader: `0.20.1`
-- Current Fabric mod ID: `template-mod`
+- Current Fabric mod ID: `uranium-client`
 
-The mod ID is still the template ID. Confirm the final product ID before publishing a mod release.
+The Fabric mod ID is finalized as `uranium-client`.

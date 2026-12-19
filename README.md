@@ -41,11 +41,11 @@ npm run tauri build
 
 ## Current project identity recorded in Stage25
 
-- Desktop version: `0.2.0`.
+- Desktop version: `0.2.1`.
 - Minecraft version: `26.4`.
 - Fabric Loader: `0.20.1`.
 - Mod version: `1.0.0`.
-- Current Fabric mod ID: `template-mod` (template ID; confirm before publishing a mod release).
+- Current Fabric mod ID: `uranium-client`.
 
 ## Security
 

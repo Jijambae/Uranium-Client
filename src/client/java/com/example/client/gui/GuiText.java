@@ -16,7 +16,7 @@ public final class GuiText {
     private GuiText() {}
 
     private static Identifier id(String path) {
-        return Identifier.fromNamespaceAndPath("template-mod", path);
+        return Identifier.fromNamespaceAndPath("uranium-client", path);
     }
 
     public static void draw(GuiGraphicsExtractor graphics, Font fallback, String text, int x, int y, int color) {

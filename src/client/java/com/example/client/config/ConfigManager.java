@@ -24,6 +24,7 @@ public final class ConfigManager {
     private final ModuleManager modules;
     private final EventBus bus;
     private final Path directory;
+    private final Path legacyDirectory;
     private String activeProfile = "default";
     private JsonObject preserved = new JsonObject();
     private String snapshot;
@@ -32,13 +33,18 @@ public final class ConfigManager {
     public ConfigManager(ModuleManager modules, EventBus bus) {
         this.modules = Objects.requireNonNull(modules);
         this.bus = Objects.requireNonNull(bus);
-        this.directory = FabricLoader.getInstance().getConfigDir().resolve("template-mod").resolve("profiles");
+        Path configRoot = FabricLoader.getInstance().getConfigDir();
+        this.directory = configRoot.resolve("uranium-client").resolve("profiles");
+        this.legacyDirectory = configRoot.resolve("template-mod").resolve("profiles");
     }
 
     public synchronized void initialize() {
         if (initialized) return;
         initialized = true;
-        try { Files.createDirectories(directory); }
+        try {
+            migrateLegacyProfiles();
+            Files.createDirectories(directory);
+        }
         catch (IOException e) { TemplateMod.LOGGER.error("Cannot create config directory {}", directory, e); }
         readActiveProfile();
         if (!Files.exists(profilePath("default"))) writeJson(profilePath("default"), emptyModel());
@@ -103,6 +109,33 @@ public final class ConfigManager {
         if (closed) return;
         JsonObject model = serializeModel(); mergeUnknown(model); String now = model.toString();
         if (!now.equals(snapshot) && writeJson(profilePath(activeProfile), model)) snapshot = now;
+    }
+    /**
+     * Copies profiles from the former template-mod directory into uranium-client.
+     * Existing files in the new location always win; the legacy files are retained
+     * as a backup and are never deleted by this migration.
+     */
+    private void migrateLegacyProfiles() {
+        if (!Files.isDirectory(legacyDirectory)) return;
+        try {
+            Files.createDirectories(directory);
+            int copied = 0;
+            try (DirectoryStream<Path> files = Files.newDirectoryStream(legacyDirectory)) {
+                for (Path legacyFile : files) {
+                    if (!Files.isRegularFile(legacyFile)) continue;
+                    Path target = directory.resolve(legacyFile.getFileName());
+                    if (!Files.exists(target)) {
+                        Files.copy(legacyFile, target, StandardCopyOption.COPY_ATTRIBUTES);
+                        copied++;
+                    }
+                }
+            }
+            if (copied > 0) {
+                TemplateMod.LOGGER.info("Migrated {} legacy Uranium profile file(s) to {}", copied, directory);
+            }
+        } catch (IOException e) {
+            TemplateMod.LOGGER.warn("Could not migrate legacy profiles from {} to {}", legacyDirectory, directory, e);
+        }
     }
     private void readActiveProfile() {
         Path file = directory.resolve("active-profile.json"); if (!Files.exists(file)) return;

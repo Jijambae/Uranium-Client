@@ -1,0 +1,213 @@
+name: Publish Uranium Client Mod Stable Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uranium-mod-release
+  cancel-in-progress: false
+
+jobs:
+  publish-mod:
+    name: Build and publish Fabric mod release
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: microsoft
+
+      - name: Set up Gradle and cache dependencies
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Read and validate mod release metadata
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          get_property() {
+            local key="$1"
+            awk -F= -v key="$key" '$1 == key { sub(/^[^=]*=/, ""); print; exit }' gradle.properties | tr -d '\r'
+          }
+
+          MOD_VERSION="$(get_property version)"
+          MINECRAFT_VERSION="$(get_property minecraft_version)"
+          FABRIC_LOADER_VERSION="$(get_property loader_version)"
+          MOD_ID="$(python3 -c 'import json; print(json.load(open("src/main/resources/fabric.mod.json", encoding="utf-8"))["id"])')"
+
+          if [[ ! "$MOD_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Invalid stable SemVer in gradle.properties: $MOD_VERSION" >&2
+            exit 1
+          fi
+
+          if [[ "$MOD_ID" != "uranium-client" ]]; then
+            echo "Unexpected Fabric mod ID: $MOD_ID (expected uranium-client)" >&2
+            exit 1
+          fi
+
+          if [[ -z "$MINECRAFT_VERSION" || -z "$FABRIC_LOADER_VERSION" ]]; then
+            echo 'Minecraft or Fabric Loader version is missing in gradle.properties.' >&2
+            exit 1
+          fi
+
+          TAG="mod-v${MOD_VERSION}"
+          JAR_NAME="${MOD_ID}-${MOD_VERSION}.jar"
+
+          {
+            echo "mod_version=$MOD_VERSION"
+            echo "minecraft_version=$MINECRAFT_VERSION"
+            echo "fabric_loader_version=$FABRIC_LOADER_VERSION"
+            echo "mod_id=$MOD_ID"
+            echo "tag=$TAG"
+            echo "jar_name=$JAR_NAME"
+            echo "jar_path=build/libs/$JAR_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Release version: $MOD_VERSION"
+          echo "Release tag: $TAG"
+          echo "Fabric mod ID: $MOD_ID"
+          echo "Minecraft: $MINECRAFT_VERSION"
+          echo "Fabric Loader: $FABRIC_LOADER_VERSION"
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build production Fabric JAR
+        run: ./gradlew --no-daemon clean build
+
+      - name: Verify production JAR metadata
+        shell: bash
+        env:
+          MOD_ID: ${{ steps.metadata.outputs.mod_id }}
+          MOD_VERSION: ${{ steps.metadata.outputs.mod_version }}
+          JAR_PATH: ${{ steps.metadata.outputs.jar_path }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! -f "$JAR_PATH" ]]; then
+            echo "Production JAR not found: $JAR_PATH" >&2
+            echo 'Files found in build/libs:' >&2
+            ls -lah build/libs >&2 || true
+            exit 1
+          fi
+
+          python3 - "$JAR_PATH" "$MOD_ID" "$MOD_VERSION" <<'PY'
+          import json
+          import sys
+          import zipfile
+
+          jar_path, expected_id, expected_version = sys.argv[1:]
+          with zipfile.ZipFile(jar_path) as jar:
+              metadata = json.loads(jar.read("fabric.mod.json").decode("utf-8"))
+
+          if metadata.get("id") != expected_id:
+              raise SystemExit(f"JAR mod ID mismatch: {metadata.get('id')!r}")
+          if metadata.get("version") != expected_version:
+              raise SystemExit(f"JAR version mismatch: {metadata.get('version')!r}")
+
+          print(f"Verified {jar_path}: {expected_id} v{expected_version}")
+          PY
+
+          echo 'Production JAR verified.'
+
+      - name: Create non-Latest GitHub Release and upload JAR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MOD_VERSION: ${{ steps.metadata.outputs.mod_version }}
+          MOD_ID: ${{ steps.metadata.outputs.mod_id }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          JAR_NAME: ${{ steps.metadata.outputs.jar_name }}
+          JAR_PATH: ${{ steps.metadata.outputs.jar_path }}
+          MINECRAFT_VERSION: ${{ steps.metadata.outputs.minecraft_version }}
+          FABRIC_LOADER_VERSION: ${{ steps.metadata.outputs.fabric_loader_version }}
+        run: |
+          set -euo pipefail
+
+          RELEASE_NAME="Uranium Client v${MOD_VERSION}"
+          RELEASE_BODY="$(cat <<EOF
+          Uranium Client Fabric mod stable release.
+
+          Mod ID: ${MOD_ID}
+          Minecraft: ${MINECRAFT_VERSION}
+          Fabric Loader: ${FABRIC_LOADER_VERSION}
+
+          This release is published independently of Uranium Control Desktop.
+          EOF
+          )"
+
+          # Reuse an existing draft after a failed attempt; never overwrite a published release.
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > release.json 2>/dev/null; then
+            RELEASE_ID="$(jq -r '.id' release.json)"
+            IS_DRAFT="$(jq -r '.draft' release.json)"
+            if [[ "$IS_DRAFT" != "true" ]]; then
+              echo "Release $TAG already exists and is published. Refusing to overwrite it." >&2
+              exit 1
+            fi
+            echo "Reusing existing draft release $TAG (ID $RELEASE_ID)."
+          else
+            if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "Git tag $TAG already exists, but no matching GitHub Release was found." >&2
+              echo 'Resolve the existing tag before retrying this workflow.' >&2
+              exit 1
+            fi
+
+            gh api "repos/${GITHUB_REPOSITORY}/releases" \
+              -X POST \
+              -F "tag_name=${TAG}" \
+              -F target_commitish=main \
+              -F "name=${RELEASE_NAME}" \
+              -F "body=${RELEASE_BODY}" \
+              -F draft=true \
+              -F prerelease=false \
+              -f make_latest=false > release.json
+
+            RELEASE_ID="$(jq -r '.id' release.json)"
+            echo "Created draft release $TAG (ID $RELEASE_ID)."
+          fi
+
+          # Remove a same-named asset from a reused draft so retries remain safe.
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+            --jq ".[] | select(.name == \"${JAR_NAME}\") | .id" > existing_asset_ids.txt
+          while IFS= read -r ASSET_ID; do
+            if [[ -n "$ASSET_ID" ]]; then
+              gh api "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" -X DELETE
+            fi
+          done < existing_asset_ids.txt
+
+          gh release upload "$TAG" "$JAR_PATH" --clobber
+
+          # Explicitly set make_latest=false so a mod release cannot replace
+          # the separate Uranium Control Desktop release as repository Latest.
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -X PATCH \
+            -F draft=false \
+            -F prerelease=false \
+            -f make_latest=false > published-release.json
+
+          PUBLISHED_TAG="$(jq -r '.tag_name' published-release.json)"
+          PUBLISHED_DRAFT="$(jq -r '.draft' published-release.json)"
+          if [[ "$PUBLISHED_TAG" != "$TAG" || "$PUBLISHED_DRAFT" != "false" ]]; then
+            echo 'GitHub Release verification failed.' >&2
+            cat published-release.json >&2
+            exit 1
+          fi
+
+          echo "Published: $(jq -r '.html_url' published-release.json)"
+          echo "Asset: $JAR_NAME"
+          echo 'make_latest was explicitly set to false.'

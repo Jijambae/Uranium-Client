@@ -16,7 +16,7 @@ public final class ClientEventBridge {
         if (registered) return;
         registered = true;
         ClientTickEvents.END_CLIENT_TICK.register(client -> bus.post(new ClientTickEvent(client)));
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("template-mod", "client/event_bus_hud"),
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("uranium-client", "client/event_bus_hud"),
             extractor -> bus.post(new Render2DEvent(extractor)));
         LevelRenderEvents.START_MAIN.register(context -> bus.post(new Render3DEvent.StartMain(context)));
         LevelRenderEvents.AFTER_RENDER_PASS.register(context -> bus.post(new Render3DEvent.AfterRenderPass(context)));
