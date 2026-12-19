@@ -52,9 +52,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop-controller/package-lock.json
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            desktop-controller/src-tauri -> target
+          shared-key: uranium-control-windows
 
       - name: Install NSIS
         run: choco install nsis --yes --no-progress
@@ -118,13 +127,19 @@ jobs:
 
       - name: Install desktop dependencies
         working-directory: desktop-controller
-        run: npm install
+        run: npm ci
 
+      # On push, Tauri runs this command automatically through beforeBuildCommand.
+      # Keep the separate frontend check for pull requests.
       - name: Build frontend
+        if: github.event_name == 'pull_request'
         working-directory: desktop-controller
         run: npm run build
 
+      # The release build below compiles the Rust backend.
+      # Keep the separate cargo check for pull requests.
       - name: Check Tauri Rust backend
+        if: github.event_name == 'pull_request'
         working-directory: desktop-controller
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
