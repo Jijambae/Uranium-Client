@@ -94,3 +94,17 @@
 .mod-installer-success svg{flex:none;margin-top:1px}
 .mod-install-button{margin-top:10px}
 .mod-install-button:disabled{opacity:.55;cursor:wait}
+
+/* Stage 29.8 — backup recovery controls */
+.mod-backup-panel{margin-top:12px;padding:12px;border:1px solid #34394a;border-radius:9px;background:#10141d}
+.mod-backup-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.mod-backup-header>b{color:#b9a5ff;font-size:9px;letter-spacing:1px}
+.mod-backup-header button,.mod-backup-row button{border:1px solid #51457a;border-radius:6px;background:#211b31;color:#cbbaff;padding:6px 9px;font:inherit;font-size:9px;cursor:pointer}
+.mod-backup-header button:disabled,.mod-backup-row button:disabled{opacity:.5;cursor:wait}
+.mod-backup-list{display:grid;gap:7px;max-height:210px;overflow:auto}
+.mod-backup-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px;border:1px solid #292f3d;border-radius:7px;background:#151a25}
+.mod-backup-row>div{min-width:0;display:grid;gap:3px}
+.mod-backup-row b{font-size:9px;color:#e3e5ee}
+.mod-backup-row small,.mod-backup-empty{display:block;color:#80899b;font-size:8px;line-height:1.45;overflow-wrap:anywhere}
+.mod-backup-message{margin:8px 0;padding:8px;border:1px solid #51457a;border-radius:6px;color:#cbbaff;font-size:9px;line-height:1.5;overflow-wrap:anywhere}
+.mod-backup-row button{flex:none}

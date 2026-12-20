@@ -23,6 +23,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Validate release metadata
+        run: node .github/scripts/validate-desktop-release.mjs
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -98,14 +101,15 @@ jobs:
           tagName: desktop-v__VERSION__
           releaseName: Uranium Control v__VERSION__
           releaseBody: |
-            Uranium Control v0.2.2 - Stable release.
+            Uranium Control v0.2.3 - Stable release.
 
-            Highlights:
-            - Built-in Fabric mod installer for the selected Minecraft directory.
-            - Downloads the official Uranium Client release and verifies SHA-256 before installation.
-            - Backs up previous Uranium Client JAR files before replacement.
-            - Leaves other mods and user configuration files untouched.
-            - Signed Tauri updater package; installation starts only after user confirmation.
+            Stage29.8 highlights:
+            - Bounded and time-limited Stable manifest checks.
+            - Strict versioned GitHub Release URL validation for the Fabric mod.
+            - Minecraft Java-process guard and JAR archive structure checks before installation.
+            - Backup inventory and guarded restore with rollback protection.
+            - CI validation for Desktop metadata and the published Fabric mod manifest.
+            - Signed Tauri updater; installation starts only after user confirmation.
           releaseDraft: true
           prerelease: false
           args: --bundles nsis

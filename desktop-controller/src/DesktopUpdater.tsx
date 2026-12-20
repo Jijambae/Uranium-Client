@@ -25,6 +25,41 @@ type UpdateInfo = {
   date: string;
 };
 
+function getUpdaterErrorMessage(reason: unknown): string {
+  const raw =
+    reason instanceof Error
+      ? reason.message
+      : typeof reason === "string"
+        ? reason
+        : "Неизвестная ошибка обновления.";
+
+  const safeDetail = raw
+    .replace(/https?:\/\/\S+/gi, "[адрес сервера]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 360);
+
+  if (/signature|minisign|verify|verification/i.test(raw)) {
+    return "Проверка цифровой подписи обновления не пройдена. Установка отменена. Не устанавливай этот файл вручную; сообщи об ошибке разработчику.";
+  }
+
+  if (/timeout|timed out|dns|network|connection|fetch failed|failed to connect|offline/i.test(raw)) {
+    return "Не удалось связаться с сервером обновлений GitHub. Проверь интернет-соединение и нажми «Проверить снова».";
+  }
+
+  if (/404|not found/i.test(raw)) {
+    return "GitHub не нашёл опубликованный пакет обновления. Возможно, релиз ещё не опубликован или его файлы недоступны.";
+  }
+
+  if (/permission denied|access is denied|拒绝访问/i.test(raw)) {
+    return "Windows запретила доступ к файлам обновления. Закрой другие экземпляры Uranium Control и повтори попытку.";
+  }
+
+  return safeDetail
+    ? `Не удалось выполнить обновление: ${safeDetail}`
+    : "Не удалось выполнить обновление. Повтори проверку.";
+}
+
 export default function DesktopUpdater({ onLog }: Props) {
   const [phase, setPhase] = useState<Phase>("checking");
   const [info, setInfo] = useState<UpdateInfo | null>(null);
@@ -32,6 +67,8 @@ export default function DesktopUpdater({ onLog }: Props) {
   const [downloadedBytes, setDownloadedBytes] = useState(0);
   const [contentLength, setContentLength] = useState<number | null>(null);
   const pendingUpdate = useRef<Update | null>(null);
+  const checkInFlight = useRef(false);
+  const installInFlight = useRef(false);
   const logRef = useRef(onLog);
 
   useEffect(() => {
@@ -39,6 +76,8 @@ export default function DesktopUpdater({ onLog }: Props) {
   }, [onLog]);
 
   const checkNow = useCallback(async () => {
+    if (checkInFlight.current || installInFlight.current) return;
+    checkInFlight.current = true;
     pendingUpdate.current?.close();
     pendingUpdate.current = null;
     setError("");
@@ -66,11 +105,12 @@ export default function DesktopUpdater({ onLog }: Props) {
       setPhase("available");
       logRef.current?.(`Uranium Control: доступно обновление ${update.version}.`);
     } catch (reason) {
-      const message =
-        reason instanceof Error ? reason.message : "Неизвестная ошибка проверки обновлений.";
+      const message = getUpdaterErrorMessage(reason);
       setError(message);
       setPhase("error");
       logRef.current?.(`Ошибка проверки Desktop Updater: ${message}`);
+    } finally {
+      checkInFlight.current = false;
     }
   }, []);
 
@@ -83,6 +123,7 @@ export default function DesktopUpdater({ onLog }: Props) {
   }, [checkNow]);
 
   const installConfirmed = async () => {
+    if (installInFlight.current) return;
     const update = pendingUpdate.current;
     if (!update) {
       setError("Нет подготовленного обновления. Выполни проверку ещё раз.");
@@ -90,6 +131,7 @@ export default function DesktopUpdater({ onLog }: Props) {
       return;
     }
 
+    installInFlight.current = true;
     setError("");
     setDownloadedBytes(0);
     setContentLength(null);
@@ -114,11 +156,14 @@ export default function DesktopUpdater({ onLog }: Props) {
       logRef.current?.("Uranium Control: обновление установлено, выполняется перезапуск.");
       await relaunch();
     } catch (reason) {
-      const message =
-        reason instanceof Error ? reason.message : "Не удалось установить обновление.";
+      const message = getUpdaterErrorMessage(reason);
+      pendingUpdate.current?.close();
+      pendingUpdate.current = null;
       setError(message);
       setPhase("error");
       logRef.current?.(`Ошибка установки Desktop Updater: ${message}`);
+    } finally {
+      installInFlight.current = false;
     }
   };
 
@@ -186,7 +231,11 @@ export default function DesktopUpdater({ onLog }: Props) {
         <div className="desktop-updater-confirm">
           <p>Установщик заменит текущую версию Uranium Control. Приложение будет закрыто для установки.</p>
           <div>
-            <button className="desktop-updater-install" onClick={() => void installConfirmed()}>
+            <button
+              className="desktop-updater-install"
+              onClick={() => void installConfirmed()}
+              disabled={installInFlight.current}
+            >
               Установить {info.version}
             </button>
             <button className="desktop-updater-later" onClick={() => setPhase("available")}>
@@ -222,7 +271,7 @@ export default function DesktopUpdater({ onLog }: Props) {
           <AlertCircle size={14} />
           <span>
             {error}
-            <small>Проверь подключение к интернету и наличие опубликованного Stable-релиза.</small>
+            <small>Подпись проверяется Tauri Updater. При сетевой ошибке можно безопасно повторить проверку.</small>
           </span>
         </div>
       )}

@@ -1,6 +1,6 @@
 [package]
 name = "uranium-control"
-version = "0.2.2"
+version = "0.2.3"
 description = "Uranium Minecraft client desktop controller"
 authors = ["Uranium"]
 edition = "2021"
@@ -18,6 +18,7 @@ tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 sha2 = "0.11"
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
 default = ["custom-protocol"]

@@ -25,6 +25,21 @@ export type ModInstallResult = {
   sha256: string;
 };
 
+export type ModBackupInfo = {
+  backupDir: string;
+  label: string;
+  createdAt: number | null;
+  minecraftDir: string | null;
+  files: string[];
+};
+
+export type ModRestoreResult = {
+  minecraftDir: string;
+  modsDir: string;
+  restoredFiles: string[];
+  rollbackBackupDir: string | null;
+};
+
 export function getDefaultMinecraftDirectory(): Promise<string> {
   return invoke<string>("get_default_minecraft_dir");
 }
@@ -44,5 +59,19 @@ export function installMinecraftMod(
   return invoke<ModInstallResult>("install_minecraft_mod", {
     minecraftDir,
     manifest,
+  });
+}
+
+export function getModBackups(): Promise<ModBackupInfo[]> {
+  return invoke<ModBackupInfo[]>("list_mod_backups");
+}
+
+export function restoreModBackupFiles(
+  minecraftDir: string,
+  backupDir: string,
+): Promise<ModRestoreResult> {
+  return invoke<ModRestoreResult>("restore_mod_backup", {
+    minecraftDir,
+    backupDir,
   });
 }

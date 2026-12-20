@@ -55,6 +55,9 @@ jobs:
           cache: npm
           cache-dependency-path: desktop-controller/package-lock.json
 
+      - name: Validate release metadata
+        run: node .github/scripts/validate-desktop-release.mjs
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 

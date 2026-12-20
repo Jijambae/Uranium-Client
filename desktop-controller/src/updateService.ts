@@ -32,6 +32,9 @@ const CURRENT_VERSIONS: Record<UpdateComponent, string> = {
   mod: "1.0.0",
 };
 
+const MANIFEST_TIMEOUT_MS = 15_000;
+const MAX_MANIFEST_BYTES = 64 * 1024;
+
 function compareVersions(left: string, right: string): number {
   const parse = (value: string) => {
     const match =
@@ -115,7 +118,26 @@ function validateManifest(
     throw new Error("В манифесте указана некорректная ссылка.");
   }
 
-  if (
+  if (component === "mod") {
+    const expectedPath =
+      `/${UPDATE_CONFIG.githubOwner}/${UPDATE_CONFIG.githubRepository}` +
+      `/releases/download/mod-v${item.version}` +
+      `/uranium-client-${item.version}.jar`;
+
+    if (
+      url.protocol !== "https:" ||
+      url.origin !== "https://github.com" ||
+      url.pathname !== expectedPath ||
+      url.search !== "" ||
+      url.hash !== "" ||
+      url.username !== "" ||
+      url.password !== ""
+    ) {
+      throw new Error(
+        "Ссылка на мод должна вести на соответствующий официальный GitHub Release Uranium Client.",
+      );
+    }
+  } else if (
     url.protocol !== "https:" ||
     !["github.com", "objects.githubusercontent.com"].includes(url.hostname)
   ) {
@@ -130,15 +152,67 @@ function validateManifest(
       typeof item.fabricLoader !== "string" ||
       !item.fabricLoader.trim() ||
       typeof item.modId !== "string" ||
-      !item.modId.trim()
+      item.modId !== "uranium-client"
     )
   ) {
     throw new Error(
-      "В манифесте мода должны быть указаны Minecraft, Fabric Loader и mod ID.",
+      "В манифесте мода должны быть указаны Minecraft, Fabric Loader и корректный mod ID.",
     );
   }
 
   return item as UpdateManifest;
+}
+
+async function readLimitedResponseText(
+  response: Response,
+  maximumBytes: number,
+): Promise<string> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maximumBytes) {
+    throw new Error("Размер манифеста превышает допустимый лимит 64 КБ.");
+  }
+
+  if (!response.body) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maximumBytes) {
+      throw new Error("Размер манифеста превышает допустимый лимит 64 КБ.");
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      totalBytes += result.value.byteLength;
+
+      if (totalBytes > maximumBytes) {
+        await reader.cancel();
+        throw new Error("Размер манифеста превышает допустимый лимит 64 КБ.");
+      }
+
+      chunks.push(result.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(combined);
+  } catch {
+    throw new Error("Манифест содержит некорректную кодировку UTF-8.");
+  }
 }
 
 async function fetchManifest(
@@ -158,29 +232,67 @@ async function fetchManifest(
     `${encodeURIComponent(manifestBranch)}/` +
     `updates/${channel}/${component}.json`;
 
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    MANIFEST_TIMEOUT_MS,
+  );
 
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new Error(`Манифест ${component} не опубликован (HTTP 404).`);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error(`Манифест ${component} не опубликован (HTTP 404).`);
+      }
+
+      throw new Error(
+        `GitHub вернул HTTP ${response.status} при проверке ${component}.`,
+      );
     }
 
-    throw new Error(
-      `GitHub вернул HTTP ${response.status} при проверке ${component}.`,
-    );
-  }
+    const raw = await readLimitedResponseText(response, MAX_MANIFEST_BYTES);
+    let payload: unknown;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      throw new Error(`Манифест ${component} содержит некорректный JSON.`);
+    }
 
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new Error(`Манифест ${component} содержит некорректный JSON.`);
-  }
+    return validateManifest(payload, component);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error(
+        `Время ожидания ответа GitHub истекло (${MANIFEST_TIMEOUT_MS / 1000} с). Проверь интернет и повтори проверку.`,
+      );
+    }
 
-  return validateManifest(payload, component);
+    if (error instanceof Error) {
+      if (
+        error.message.startsWith("Манифест ") ||
+        error.message.startsWith("GitHub вернул HTTP") ||
+        error.message.startsWith("Размер манифеста") ||
+        error.message.startsWith("Ссылка на мод") ||
+        error.message.startsWith("Ссылка на файл") ||
+        error.message.startsWith("В манифесте") ||
+        error.message.startsWith("Stable-манифест")
+      ) {
+        throw error;
+      }
+
+      throw new Error(
+        `Не удалось получить манифест ${component}: ${error.message}`,
+      );
+    }
+
+    throw new Error(`Не удалось получить манифест ${component}.`);
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 function toComponentUpdate(
