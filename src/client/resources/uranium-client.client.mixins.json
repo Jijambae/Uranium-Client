@@ -7,6 +7,11 @@
 		"KeyboardInputMixin",
 		"LevelChunkMixin",
 		"MouseInputMixin",
+		"MovementControlMixin",
+		"NoFallPacketMixin",
+		"NoSlowMixin",
+		"LocalPlayerNoSlowInvoker",
+		"StepHeightMixin",
 		"LocalPlayerMixin"
 	],
 	"injectors": {

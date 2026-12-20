@@ -29,6 +29,13 @@ import com.example.client.module.combat.AimAssistModule;
 import com.example.client.module.combat.AutoClickerModule;
 import com.example.client.module.combat.TriggerBotModule;
 
+import com.example.client.module.movement.NoFallModule;
+import com.example.client.module.movement.StepModule;
+import com.example.client.module.movement.SafeWalkModule;
+import com.example.client.module.movement.NoSlowModule;
+import com.example.client.module.movement.AutoWalkModule;
+import com.example.client.module.movement.ElytraFlyModule;
+import com.example.client.module.movement.FreecamModule;
 public final class ClientCore {
 
     private static boolean initialized = false;
@@ -68,6 +75,13 @@ public final class ClientCore {
         EVENT_BUS.register(MODULE_MANAGER, ClientTickEvent.class, event -> MODULE_MANAGER.tickEnabledModules());
         keybindManager = new KeybindManager(EVENT_BUS, MODULE_MANAGER);
         MODULE_MANAGER.register(new SprintModule());
+        MODULE_MANAGER.register(new NoFallModule());
+        MODULE_MANAGER.register(new StepModule());
+        MODULE_MANAGER.register(new SafeWalkModule());
+        MODULE_MANAGER.register(new NoSlowModule());
+        MODULE_MANAGER.register(new AutoWalkModule());
+        MODULE_MANAGER.register(new ElytraFlyModule());
+        MODULE_MANAGER.register(new FreecamModule());
         MODULE_MANAGER.register(new FullbrightModule());
         MODULE_MANAGER.register(new AutoRespawnModule());
         MODULE_MANAGER.register(new ZoomModule());
