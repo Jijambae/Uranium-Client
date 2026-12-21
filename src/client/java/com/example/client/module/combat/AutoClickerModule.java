@@ -2,48 +2,51 @@ package com.example.client.module.combat;
 
 import com.example.client.combat.CombatActions;
 import com.example.client.combat.CombatTargetManager;
+import com.example.client.core.ClientCore;
+import com.example.client.event.MouseInputEvent;
 import com.example.client.module.Module;
 import com.example.client.module.ModuleCategory;
-import com.example.client.setting.BooleanSetting;
 import com.example.client.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.EntityHitResult;
 
-import java.util.concurrent.ThreadLocalRandom;
-
-/** Configurable entity autoclicker; respects target filters and the vanilla attack cooldown. */
+/** One left-click queues an exact number of attacks against the entity under the crosshair. */
 public final class AutoClickerModule extends Module {
-    private final NumberSetting minCps = addSetting(new NumberSetting(
-            "min_cps", "Min CPS", "Минимальная частота кликов.", 8.0, 1.0, 20.0));
-    private final NumberSetting maxCps = addSetting(new NumberSetting(
-            "max_cps", "Max CPS", "Максимальная частота кликов.", 10.0, 1.0, 20.0));
+    private final NumberSetting clickCount = addSetting(new NumberSetting(
+            "click_count", "Click count", "Сколько атак выполнить после одного нажатия ЛКМ.", 5.0, 1.0, 100.0));
+    private final NumberSetting delayMs = addSetting(new NumberSetting(
+            "delay_ms", "Delay (ms)", "Минимальная пауза между атаками; vanilla cooldown также учитывается.", 100.0, 0.0, 1000.0));
     private final NumberSetting range = addSetting(new NumberSetting(
-            "range", "Range", "Максимальная дистанция до сущности.", 6.0, 1.0, 6.0));
-    private final BooleanSetting requireAttackKey = addSetting(new BooleanSetting(
-            "require_attack_key", "Hold attack", "Работать только при удержании ЛКМ.", true));
-    private final BooleanSetting randomizeCps = addSetting(new BooleanSetting(
-            "randomize_cps", "Randomize CPS", "Случайно выбирать CPS между Min CPS и Max CPS.", false));
+            "range", "Range", "Максимальная дистанция до цели.", 4.5, 3.0, 6.0));
 
-    private long lastClickNanos;
-    private long nextDelayNanos;
+    private LivingEntity queuedTarget;
+    private int remainingClicks;
+    private long nextClickAtNanos;
+    private long suppressVanillaUntilNanos;
 
     public AutoClickerModule() {
         super("auto_clicker", "AutoClicker",
-                "Регулируемая частота кликов по сущности под прицелом.", ModuleCategory.COMBAT);
+                "Макрос атак: одно нажатие ЛКМ запускает заданное количество атак по цели под прицелом.",
+                ModuleCategory.COMBAT);
     }
 
-    @Override public void onEnable() { resetTimer(); }
-    @Override public void onDisable() { resetTimer(); }
+    @Override
+    public void onEnable() {
+        resetQueue();
+        ClientCore.getEventBus().register(this, MouseInputEvent.class, this::onMouseInput);
+    }
 
     @Override
-    public void tick() {
+    public void onDisable() {
+        resetQueue();
+    }
+
+    private void onMouseInput(MouseInputEvent event) {
+        if (event.action() != 1 || !event.button().isLeftMouse()) return;
+
         Minecraft mc = Minecraft.getInstance();
-        if (!CombatTargetManager.isClientReady(mc) || mc.gameMode == null) return;
-        if (requireAttackKey.getValue() && !mc.options.keyAttack.isDown()) {
-            resetTimer();
-            return;
-        }
+        if (!CombatTargetManager.isClientReady(mc) || mc.gameMode == null || mc.gui.screen() != null) return;
         if (!(mc.hitResult instanceof EntityHitResult hit)
                 || !(hit.getEntity() instanceof LivingEntity target)
                 || !CombatTargetManager.isValidTarget(mc, target)
@@ -51,25 +54,54 @@ public final class AutoClickerModule extends Module {
             return;
         }
 
+        queuedTarget = target;
+        remainingClicks = clickCount.getValue().intValue();
+        nextClickAtNanos = System.nanoTime();
+        // Minecraft.startAttack is called after MouseHandler.onButton. Suppress its
+        // duplicate vanilla attack; the queued macro below owns all requested clicks.
+        suppressVanillaUntilNanos = System.nanoTime() + 500_000_000L;
+    }
+
+    @Override
+    public void tick() {
+        if (remainingClicks <= 0 || queuedTarget == null) return;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (!CombatTargetManager.isClientReady(mc) || mc.gameMode == null
+                || !CombatTargetManager.isValidTarget(mc, queuedTarget)
+                || mc.player.distanceTo(queuedTarget) > range.getValue()) {
+            resetQueue();
+            return;
+        }
+
+        // When AutoCrit is enabled too, every queued attack waits for a valid critical window.
+        AutoCritModule autoCrit = ClientCore.getModuleManager().get(AutoCritModule.class);
+        if (autoCrit != null && autoCrit.isEnabled() && !AutoCritModule.isCriticalHitReady(mc.player)) {
+            return;
+        }
+
         long now = System.nanoTime();
-        if (lastClickNanos != 0L && now - lastClickNanos < nextDelayNanos) return;
-        if (CombatActions.attack(mc, target)) {
-            lastClickNanos = now;
-            nextDelayNanos = calculateDelayNanos();
+        if (now < nextClickAtNanos) return;
+        if (CombatActions.attack(mc, queuedTarget)) {
+            remainingClicks--;
+            nextClickAtNanos = now + (long) (delayMs.getValue() * 1_000_000.0);
+            if (remainingClicks <= 0) resetQueue();
         }
     }
 
-    private long calculateDelayNanos() {
-        double low = Math.min(minCps.getValue(), maxCps.getValue());
-        double high = Math.max(minCps.getValue(), maxCps.getValue());
-        double cps = randomizeCps.getValue() && high > low
-                ? ThreadLocalRandom.current().nextDouble(low, high)
-                : low;
-        return (long) (1_000_000_000.0 / cps);
+    /** Called by the Minecraft input mixin to suppress only the matching vanilla click. */
+    public static boolean consumeVanillaAttack() {
+        AutoClickerModule module = ClientCore.getModuleManager().get(AutoClickerModule.class);
+        if (module == null || !module.isEnabled() || module.suppressVanillaUntilNanos == 0L) return false;
+        boolean active = System.nanoTime() <= module.suppressVanillaUntilNanos;
+        module.suppressVanillaUntilNanos = 0L;
+        return active;
     }
 
-    private void resetTimer() {
-        lastClickNanos = 0L;
-        nextDelayNanos = 0L;
+    private void resetQueue() {
+        queuedTarget = null;
+        remainingClicks = 0;
+        nextClickAtNanos = 0L;
+        suppressVanillaUntilNanos = 0L;
     }
 }

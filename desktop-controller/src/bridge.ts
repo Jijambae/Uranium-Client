@@ -1,4 +1,4 @@
-import type { ModuleInfo, SettingInfo, WsMessage, XrayBlockInfo } from "./types";
+import type { ModuleInfo, SettingInfo, WsMessage, XrayBlockInfo, WaypointInfo } from "./types";
 type Listener=(message:WsMessage)=>void;
 export class MinecraftBridge {
   private socket:WebSocket|null=null; private listeners=new Set<Listener>(); private seq=0; private pending=new Map<string,{resolve:(v:any)=>void;reject:(e:Error)=>void;timer:number}>();
@@ -23,4 +23,11 @@ export class MinecraftBridge {
   setSetting(moduleId:string,settingId:string,value:any){return this.request("set_setting",{moduleId,settingId,value})}
   async searchXrayBlocks(query:string):Promise<XrayBlockInfo[]>{const data=await this.request("search_xray_blocks",{query});return data.blocks||[]}
   setXrayBlock(blockId:string,visible:boolean,argb?:number){return this.request("set_xray_block",{blockId,visible,...(argb===undefined?{}:{argb})})}
+  async getWaypoints():Promise<{serverLabel:string;dimensionLabel:string;waypoints:WaypointInfo[];selectedId?:string}>{return this.request("get_waypoints")}
+  async addWaypoint(name:string):Promise<WaypointInfo>{const data=await this.request("add_waypoint",{name});return data.waypoint}
+  selectWaypoint(waypointId:string){return this.request("select_waypoint",{waypointId})}
+  clearWaypointSelection(){return this.request("clear_waypoint_selection")}
+  async toggleWaypointVisibility(waypointId:string):Promise<WaypointInfo>{const data=await this.request("toggle_waypoint_visibility",{waypointId});return data.waypoint}
+  deleteWaypoint(waypointId:string){return this.request("delete_waypoint",{waypointId})}
+
 }

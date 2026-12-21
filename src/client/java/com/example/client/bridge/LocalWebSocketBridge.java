@@ -11,6 +11,7 @@ import com.example.client.core.ClientCore;
 import com.example.client.xray.XrayBlockCatalog;
 import com.example.client.xray.XrayBlockSelection;
 import com.example.client.xray.XrayScanner;
+import com.example.client.world.WaypointManager;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -313,9 +314,64 @@ public final class LocalWebSocketBridge implements AutoCloseable, ControlEventLi
                 data.addProperty("visible", request.get("visible").getAsBoolean());
                 data.addProperty("argb", color);
             }
+            case "get_waypoints" -> {
+                data.addProperty("serverLabel", WaypointManager.getServerLabel());
+                data.addProperty("dimensionLabel", WaypointManager.getDimensionLabel());
+                JsonArray waypoints = new JsonArray();
+                for (WaypointManager.Waypoint waypoint : WaypointManager.getWaypoints()) waypoints.add(waypointJson(waypoint));
+                data.add("waypoints", waypoints);
+                WaypointManager.Waypoint selected = WaypointManager.getSelected();
+                if (selected != null) data.addProperty("selectedId", selected.id());
+            }
+            case "add_waypoint" -> {
+                String name = string(request, "name", "");
+                WaypointManager.Waypoint waypoint = WaypointManager.addCurrent(name);
+                if (waypoint == null) return error(request, "operation_rejected", "Cannot add waypoint: enter a world and keep the limit below 128.");
+                data.add("waypoint", waypointJson(waypoint));
+            }
+            case "select_waypoint" -> {
+                String waypointId = string(request, "waypointId", "");
+                boolean exists = WaypointManager.getWaypoints().stream().anyMatch(point -> point.id().equals(waypointId));
+                if (!exists) return error(request, "not_found", "Waypoint was not found");
+                WaypointManager.select(waypointId);
+                data.addProperty("selectedId", waypointId);
+            }
+            case "clear_waypoint_selection" -> {
+                WaypointManager.clearSelection();
+            }
+            case "toggle_waypoint_visibility" -> {
+                String waypointId = string(request, "waypointId", "");
+                WaypointManager.Waypoint before = WaypointManager.getWaypoints().stream()
+                        .filter(point -> point.id().equals(waypointId)).findFirst().orElse(null);
+                if (before == null) return error(request, "not_found", "Waypoint was not found");
+                WaypointManager.toggleVisibility(waypointId);
+                WaypointManager.Waypoint after = WaypointManager.getWaypoints().stream()
+                        .filter(point -> point.id().equals(waypointId)).findFirst().orElse(null);
+                if (after == null) return error(request, "operation_failed", "Waypoint visibility could not be changed");
+                data.add("waypoint", waypointJson(after));
+            }
+            case "delete_waypoint" -> {
+                String waypointId = string(request, "waypointId", "");
+                if (!WaypointManager.remove(waypointId)) return error(request, "not_found", "Waypoint was not found");
+                WaypointManager.Waypoint selected = WaypointManager.getSelected();
+                if (selected != null) data.addProperty("selectedId", selected.id());
+                data.addProperty("deletedId", waypointId);
+            }
             default -> { return error(request, "unknown_command", "Unknown command: " + type); }
         }
         return ok(request, data);
+    }
+
+    private static JsonObject waypointJson(WaypointManager.Waypoint waypoint) {
+        JsonObject item = new JsonObject();
+        item.addProperty("id", waypoint.id());
+        item.addProperty("name", waypoint.name());
+        item.addProperty("x", waypoint.x());
+        item.addProperty("y", waypoint.y());
+        item.addProperty("z", waypoint.z());
+        item.addProperty("color", waypoint.color());
+        item.addProperty("visible", waypoint.visible());
+        return item;
     }
 
     private static JsonObject settingJson(SettingDescriptor setting) {

@@ -18,6 +18,8 @@ import java.util.List;
 public final class CombatSettingsModule extends Module {
     private final NumberSetting maxRange = addSetting(new NumberSetting(
             "target_range", "Target range", "Общий максимальный радиус поиска целей.", 50.0, 1.0, 50.0));
+    private final NumberSetting reach = addSetting(new NumberSetting(
+            "reach", "Reach", "Клиентский предел дистанции Combat-модулей, 3–6 блоков. Сервер может ограничивать фактическое попадание.", 4.0, 3.0, 6.0));
     private final NumberSetting maxFov = addSetting(new NumberSetting(
             "target_fov", "Target FOV", "Общий предел угла поиска целей.", 180.0, 1.0, 180.0));
     private final MultiSelectSetting categories = addSetting(new MultiSelectSetting(
@@ -38,7 +40,7 @@ public final class CombatSettingsModule extends Module {
 
     public CombatSettingsModule() {
         super("combat_settings", "Combat Settings",
-                "Общие фильтры целей для всех Combat-модулей. Включите модуль, чтобы применять профиль.",
+                "Общие фильтры целей и Reach для всех Combat-модулей. Включите модуль, чтобы применять профиль.",
                 ModuleCategory.COMBAT);
     }
 
@@ -74,7 +76,7 @@ public final class CombatSettingsModule extends Module {
         };
 
         CombatTargetProfile next = new CombatTargetProfile(
-                maxRange.getValue(), maxFov.getValue(), selected,
+                Math.min(maxRange.getValue(), reach.getValue()), maxFov.getValue(), selected,
                 includeInvisible.getValue(), requireLineOfSight.getValue(),
                 stickyTarget.getValue(), targetPriority);
         if (!next.equals(CombatTargetManager.getProfile())) {

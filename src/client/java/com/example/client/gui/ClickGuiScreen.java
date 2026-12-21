@@ -338,6 +338,7 @@ public final class ClickGuiScreen extends Screen {
                 ClientCore.getModuleManager().toggle(module.getId());
             } else {
                 if (module.getId().equals("xray")) Minecraft.getInstance().setScreenAndShow(new XrayMenuScreen());
+                else if (module.getId().equals("waypoints")) Minecraft.getInstance().setScreenAndShow(new WaypointsManagerScreen(this));
                 else {
                     settingsModule = module;
                     settingsScroll = 0;
