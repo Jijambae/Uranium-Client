@@ -21,8 +21,10 @@ import com.example.client.module.hud.WatermarkModule;
 import com.example.client.module.hud.SpeedDisplayModule;
 import com.example.client.module.hud.WorldInfoModule;
 import com.example.client.module.hud.ArmorHUDModule;
+import com.example.client.module.hud.ActiveModulesHUDModule;
 import com.example.client.gui.ClickGuiController;
 import com.example.client.combat.CombatTargetManager;
+import com.example.client.module.combat.CombatSettingsModule;
 import com.example.client.module.combat.TargetHUDModule;
 import com.example.client.module.combat.KillAuraModule;
 import com.example.client.module.combat.AimAssistModule;
@@ -36,6 +38,7 @@ import com.example.client.module.movement.NoSlowModule;
 import com.example.client.module.movement.AutoWalkModule;
 import com.example.client.module.movement.ElytraFlyModule;
 import com.example.client.module.movement.FreecamModule;
+
 public final class ClientCore {
 
     private static boolean initialized = false;
@@ -92,6 +95,8 @@ public final class ClientCore {
         MODULE_MANAGER.register(new SpeedDisplayModule());
         MODULE_MANAGER.register(new WorldInfoModule());
         MODULE_MANAGER.register(new ArmorHUDModule());
+        MODULE_MANAGER.register(new ActiveModulesHUDModule());
+        MODULE_MANAGER.register(new CombatSettingsModule());
         MODULE_MANAGER.register(new TargetHUDModule());
         MODULE_MANAGER.register(new KillAuraModule());
         MODULE_MANAGER.register(new AimAssistModule());
