@@ -38,6 +38,11 @@ public final class ClickGuiScreen extends Screen {
     private Module settingsModule;
     private int settingsScroll;
     private KeybindSetting listeningKeybind;
+    // STAGE30_3_ADJUSTABLE_SETTINGS: state for reversible controls and editable values.
+    private NumberSetting draggingNumberSetting;
+    private final java.util.Map<String, Integer> multiSelectCursors = new java.util.HashMap<>();
+    private StringSetting editingStringSetting;
+    private StringBuilder editingStringDraft;
 
     public ClickGuiScreen() { super(Component.literal("Client")); }
 
@@ -172,7 +177,8 @@ public final class ClickGuiScreen extends Screen {
         GuiText.semibold(g, font, settingsModule.getName(), x + 38, y + 19, 0xFFF5F2FB);
         int sy = y + 66;
         List<Setting<?>> settings = settingsModule.getSettings();
-        for (int i = settingsScroll; i < Math.min(settings.size(), settingsScroll + Math.max(1, (bottom - sy - 35) / 35)); i++) {
+        int visibleRows = settingsVisibleRows(bottom, sy);
+        for (int i = settingsScroll; i < Math.min(settings.size(), settingsScroll + visibleRows); i++) {
             Setting<?> setting = settings.get(i);
             int rowY = sy + (i - settingsScroll) * 35;
             roundRect(g, x, rowY, x + w, rowY + 30, 8, CARD);
@@ -180,20 +186,48 @@ public final class ClickGuiScreen extends Screen {
             String value = settingValue(setting);
             g.fill(x + w - 154, rowY + 5, x + w - 12, rowY + 25, 0xFF25212F);
             GuiText.draw(g, font, trim(value, 20), x + w - 146, rowY + 11, setting.isAvailable() ? ACCENT : MUTED);
+
+            if (setting instanceof NumberSetting number) {
+                int trackLeft = x + 14;
+                int trackRight = Math.max(trackLeft + 1, x + w - 170);
+                int trackY = rowY + 23;
+                double range = number.getMax() - number.getMin();
+                double fraction = range <= 0.0 ? 0.0 : (number.getValue() - number.getMin()) / range;
+                fraction = Math.max(0.0, Math.min(1.0, fraction));
+                int fillRight = trackLeft + (int) Math.round((trackRight - trackLeft) * fraction);
+                g.fill(trackLeft, trackY, trackRight, trackY + 3, 0xFF393342);
+                if (fillRight > trackLeft) g.fill(trackLeft, trackY, fillRight, trackY + 3, ACCENT);
+                g.fill(Math.max(trackLeft, fillRight - 2), trackY - 2,
+                        Math.min(trackRight + 1, fillRight + 3), trackY + 5, ACCENT);
+            }
         }
-        GuiText.draw(g, font, "CLICK TO CHANGE  ·  RIGHT CLICK / ESC TO RETURN", x, bottom - 20, MUTED);
+        String footer = editingStringSetting != null
+                ? "TYPE TO EDIT  -  ENTER SAVE  -  ESC CANCEL"
+                : "DRAG / WHEEL TO ADJUST  -  RIGHT CLICK TO DECREASE  -  ESC TO RETURN";
+        GuiText.draw(g, font, footer, x, bottom - 20, MUTED);
     }
 
     private String settingValue(Setting<?> s) {
         if (s instanceof BooleanSetting b) return b.getValue() ? "ON" : "OFF";
         if (s instanceof NumberSetting n) return String.format(Locale.ROOT, "%.2f", n.getValue());
         if (s instanceof ModeSetting m) return m.getValue();
-        if (s instanceof ColorSetting c) return String.format("#%06X", c.getValue() & 0xFFFFFF);
+        if (s instanceof ColorSetting c) return String.format(Locale.ROOT, "#%06X", c.getValue() & 0xFFFFFF);
         if (s instanceof KeybindSetting k) {
             if (listeningKeybind == k) return "Press a key...";
             return k.getValue() == KeybindSetting.UNBOUND ? "Unbound" : "Key " + k.getValue();
         }
-        if (s instanceof StringSetting st) return trim(st.getValue(), 20);
+        if (s instanceof StringSetting st) {
+            return trim(editingStringSetting == st && editingStringDraft != null
+                    ? editingStringDraft.toString() + "_" : st.getValue(), 20);
+        }
+        if (s instanceof MultiSelectSetting multi) {
+            String key = settingsModule == null ? s.getId() : settingsModule.getId() + ":" + s.getId();
+            List<String> options = multi.getOptions();
+            int index = Math.floorMod(multiSelectCursors.getOrDefault(key, 0), options.size());
+            String option = options.get(index);
+            String state = multi.getValue().contains(option) ? "ON" : "OFF";
+            return multi.getValue().size() + "/" + options.size() + " " + option + " " + state;
+        }
         return String.valueOf(s.getValue());
     }
 
@@ -207,12 +241,16 @@ public final class ClickGuiScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (super.mouseClicked(event, doubleClick)) return true;
-        // Keep hit-testing geometry identical to the dimensions used by rendering.
+        boolean leftClick = event.isLeftMouse();
+        boolean rightClick = event.isRightMouse();
+        boolean middleClick = event.isMiddleMouse();
+        if (!leftClick && !rightClick && !middleClick) return false;
+
         int w = Math.min(1080, width - 28), h = Math.min(620, height - 20);
         int left = (width - w) / 2, top = (height - h) / 2, right = left + w, bottom = top + h;
         double mx = event.x(), my = event.y();
-        if (event.button() == 1
-                && mx >= left + SIDEBAR - 40 && mx <= left + SIDEBAR - 16
+
+        if (leftClick && mx >= left + SIDEBAR - 40 && mx <= left + SIDEBAR - 16
                 && my >= top + 64 && my <= top + 88) {
             if (searchBox != null) {
                 searchBox.setValue("");
@@ -221,75 +259,236 @@ public final class ClickGuiScreen extends Screen {
             scroll = 0;
             return true;
         }
-        if (event.button() == 2 && settingsModule != null) { listeningKeybind = null; settingsModule = null; return true; }
-        if (event.button() != 1) return false;
 
-        if (mx >= left + 9 && mx < left + SIDEBAR - 9 && my >= top + 125 && my < top + 125 + ModuleCategory.values().length * 41) {
-            int index = (int)((my - (top + 125)) / 41);
-            selectedCategory = ModuleCategory.values()[index]; scroll = 0; settingsModule = null;
-            if (searchBox != null) searchBox.setValue("");
+        if (settingsModule != null) {
+            if (middleClick) {
+                finishStringEdit(true);
+                listeningKeybind = null;
+                settingsModule = null;
+                draggingNumberSetting = null;
+                return true;
+            }
+
+            int x = left + SIDEBAR + 22;
+            int y = top + HEADER + 18;
+            int rowTop = y + 66;
+            int contentWidth = right - x - 22;
+            int visibleRows = settingsVisibleRows(bottom, rowTop);
+            int rowIndex = my < rowTop ? -1 : (int) ((my - rowTop) / 35.0);
+            int settingIndex = settingsScroll + rowIndex;
+            if (rowIndex >= 0 && rowIndex < visibleRows
+                    && settingIndex >= 0 && settingIndex < settingsModule.getSettings().size()) {
+                int actualRowY = rowTop + rowIndex * 35;
+                if (mx >= x && mx <= x + contentWidth && my >= actualRowY && my <= actualRowY + 30) {
+                    Setting<?> setting = settingsModule.getSettings().get(settingIndex);
+                    if (editingStringSetting != null && editingStringSetting != setting) finishStringEdit(true);
+                    if (listeningKeybind != null && listeningKeybind != setting) listeningKeybind = null;
+                    if (setting instanceof NumberSetting number) {
+                        int trackLeft = x + 14;
+                        int trackRight = Math.max(trackLeft + 1, x + contentWidth - 170);
+                        boolean onSlider = setting.isAvailable() && leftClick && mx >= trackLeft && mx <= trackRight
+                                && my >= actualRowY + 18 && my <= actualRowY + 29;
+                        boolean onValue = leftClick && mx >= x + contentWidth - 154
+                                && mx <= x + contentWidth - 12;
+                        if (onSlider) {
+                            draggingNumberSetting = number;
+                            updateNumberFromMouse(number, mx, trackLeft, trackRight);
+                        } else if (rightClick || onValue) {
+                            changeSetting(number, leftClick, event.hasShiftDown());
+                        }
+                    } else if (leftClick || rightClick) {
+                        changeSetting(setting, leftClick, event.hasShiftDown());
+                    }
+                    return true;
+                }
+            }
+
+            if (rightClick) {
+                finishStringEdit(true);
+                listeningKeybind = null;
+                settingsModule = null;
+                draggingNumberSetting = null;
+                return true;
+            }
             return true;
         }
 
-        if (settingsModule != null) {
-            int contentLeft = left + SIDEBAR + 22, sy = top + HEADER + 18 + 66;
-            int index = settingsScroll + (int)((my - sy) / 35);
-            if (my >= sy && index >= 0 && index < settingsModule.getSettings().size()) {
-                changeSetting(settingsModule.getSettings().get(index), event.button()); return true;
-            }
+        if (!leftClick) return false;
+        if (mx >= left + 9 && mx < left + SIDEBAR - 9
+                && my >= top + 125 && my < top + 125 + ModuleCategory.values().length * 41) {
+            int index = (int) ((my - (top + 125)) / 41);
+            selectedCategory = ModuleCategory.values()[index];
+            scroll = 0;
+            settingsModule = null;
+            if (searchBox != null) searchBox.setValue("");
             return true;
         }
 
         int contentLeft = left + SIDEBAR + 28, contentTop = top + HEADER + 22;
         int contentW = right - contentLeft - 22, cardW = (contentW - 14) / 2;
-        int localX = (int)mx - contentLeft;
+        int localX = (int) mx - contentLeft;
         int col = localX < cardW ? 0 : 1;
-        int row = ((int)my - contentTop) / (CARD_H + CARD_GAP);
+        int row = ((int) my - contentTop) / (CARD_H + CARD_GAP);
         int index = scroll * 2 + row * 2 + col;
         int cardX = contentLeft + col * (cardW + 14), cardY = contentTop + row * (CARD_H + CARD_GAP);
-        if (mx >= cardX && mx <= cardX + cardW && my >= cardY && my <= cardY + CARD_H && index >= 0 && index < visibleModules.size()) {
+        if (mx >= cardX && mx <= cardX + cardW && my >= cardY && my <= cardY + CARD_H
+                && index >= 0 && index < visibleModules.size()) {
             Module module = visibleModules.get(index);
-            if (event.button() == 1) {
-                if (mx >= cardX + cardW - 42) {
-                    ClientCore.getModuleManager().toggle(module.getId());
-                } else {
-                    if (module.getId().equals("xray")) Minecraft.getInstance().setScreenAndShow(new XrayMenuScreen());
-                    else { settingsModule = module; settingsScroll = 0; }
+            if (mx >= cardX + cardW - 42) {
+                ClientCore.getModuleManager().toggle(module.getId());
+            } else {
+                if (module.getId().equals("xray")) Minecraft.getInstance().setScreenAndShow(new XrayMenuScreen());
+                else {
+                    settingsModule = module;
+                    settingsScroll = 0;
+                    listeningKeybind = null;
+                    finishStringEdit(false);
                 }
-                return true;
             }
+            return true;
         }
         return false;
     }
 
-    private void changeSetting(Setting<?> setting, int button) {
+    private void changeSetting(Setting<?> setting, boolean increase, boolean accelerated) {
         if (!setting.isAvailable()) return;
-        if (setting instanceof KeybindSetting keybind) { listeningKeybind = keybind; return; }
-        if (setting instanceof BooleanSetting b) b.setValue(!b.getValue());
-        else if (setting instanceof NumberSetting n) {
-            double step = (n.getMax() - n.getMin()) / 20.0;
-            double next = n.getValue() + (button == 1 ? step : -step);
-            n.setValue(Math.max(n.getMin(), Math.min(n.getMax(), next)));
-        } else if (setting instanceof ModeSetting m) {
-            List<String> options = m.getOptions(); int idx = options.indexOf(m.getValue());
-            m.setValue(options.get((idx + 1) % options.size()));
-        } else if (setting instanceof ColorSetting c) {
+        if (setting instanceof KeybindSetting keybind) {
+            if (increase) listeningKeybind = keybind;
+            else {
+                keybind.setValue(KeybindSetting.UNBOUND);
+                listeningKeybind = null;
+            }
+            return;
+        }
+        if (setting instanceof BooleanSetting booleanSetting) {
+            booleanSetting.setValue(!booleanSetting.getValue());
+        } else if (setting instanceof NumberSetting number) {
+            double step = numberStep(number);
+            if (accelerated) step *= 5.0;
+            number.setValue(Math.max(number.getMin(), Math.min(number.getMax(),
+                    number.getValue() + (increase ? step : -step))));
+        } else if (setting instanceof ModeSetting mode) {
+            List<String> options = mode.getOptions();
+            int index = options.indexOf(mode.getValue());
+            mode.setValue(options.get(Math.floorMod(index + (increase ? 1 : -1), options.size())));
+        } else if (setting instanceof ColorSetting color) {
             int[] colors = {0xFF55AAFF, 0xFF55DD77, 0xFFFFCC44, 0xFFFF5577, 0xFFBB77FF, 0xFFFFFFFF};
-            int idx = 0; for (int i = 0; i < colors.length; i++) if (colors[i] == c.getValue()) idx = i;
-            c.setValue(colors[(idx + 1) % colors.length]);
+            int index = -1;
+            for (int i = 0; i < colors.length; i++) if (colors[i] == color.getValue()) index = i;
+            if (index < 0) index = increase ? -1 : 0;
+            color.setValue(colors[Math.floorMod(index + (increase ? 1 : -1), colors.length)]);
+        } else if (setting instanceof MultiSelectSetting multi) {
+            List<String> options = multi.getOptions();
+            String key = settingsModule == null ? setting.getId() : settingsModule.getId() + ":" + setting.getId();
+            int index = Math.floorMod(multiSelectCursors.getOrDefault(key, 0), options.size());
+            String option = options.get(index);
+            List<String> selected = new ArrayList<>(multi.getValue());
+            if (selected.contains(option)) selected.remove(option);
+            else selected.add(option);
+            multi.setValue(selected);
+            multiSelectCursors.put(key, Math.floorMod(index + (increase ? 1 : -1), options.size()));
+        } else if (setting instanceof StringSetting stringSetting) {
+            if (increase) {
+                if (editingStringSetting != stringSetting) beginStringEdit(stringSetting);
+            } else {
+                if (editingStringSetting == stringSetting) finishStringEdit(false);
+                stringSetting.reset();
+            }
         }
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (settingsModule != null) {
-            int max = Math.max(0, settingsModule.getSettings().size() - 8);
-            settingsScroll = Math.max(0, Math.min(max, settingsScroll - (int)Math.signum(verticalAmount)));
+            int panelW = Math.min(1080, width - 28);
+            int panelLeft = (width - panelW) / 2;
+            int panelTop = (height - Math.min(620, height - 20)) / 2;
+            int panelBottom = panelTop + Math.min(620, height - 20);
+            int x = panelLeft + SIDEBAR + 22;
+            int rowTop = panelTop + HEADER + 18 + 66;
+            int contentWidth = panelLeft + panelW - x - 22;
+            int visibleRows = settingsVisibleRows(panelBottom, rowTop);
+            int rowIndex = mouseY < rowTop ? -1 : (int) ((mouseY - rowTop) / 35.0);
+            int settingIndex = settingsScroll + rowIndex;
+            if (verticalAmount != 0.0 && mouseX >= x && mouseX <= x + contentWidth
+                    && rowIndex >= 0 && rowIndex < visibleRows
+                    && settingIndex >= 0 && settingIndex < settingsModule.getSettings().size()) {
+                Setting<?> setting = settingsModule.getSettings().get(settingIndex);
+                if (setting instanceof NumberSetting number && setting.isAvailable()) {
+                    double step = numberStep(number);
+                    double next = number.getValue() + Math.signum(verticalAmount) * step;
+                    number.setValue(Math.max(number.getMin(), Math.min(number.getMax(), next)));
+                    return true;
+                }
+            }
+
+            int max = Math.max(0, settingsModule.getSettings().size() - visibleRows);
+            settingsScroll = Math.max(0, Math.min(max, settingsScroll - (int) Math.signum(verticalAmount)));
         } else {
             int rows = Math.max(1, (Math.min(620, height - 20) - HEADER - 48) / (CARD_H + CARD_GAP));
             int max = Math.max(0, (visibleModules.size() + 1) / 2 - rows);
-            scroll = Math.max(0, Math.min(max, scroll - (int)Math.signum(verticalAmount)));
+            scroll = Math.max(0, Math.min(max, scroll - (int) Math.signum(verticalAmount)));
         }
         return true;
+    }
+
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (draggingNumberSetting != null && event.isLeftMouse() && settingsModule != null) {
+            int panelW = Math.min(1080, width - 28);
+            int panelLeft = (width - panelW) / 2;
+            int x = panelLeft + SIDEBAR + 22;
+            int contentWidth = panelLeft + panelW - x - 22;
+            updateNumberFromMouse(draggingNumberSetting, event.x(), x + 14,
+                    Math.max(x + 15, x + contentWidth - 170));
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.isLeftMouse() && draggingNumberSetting != null) {
+            draggingNumberSetting = null;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    private int settingsVisibleRows(int bottom, int rowTop) {
+        return Math.max(1, (bottom - rowTop - 35) / 35);
+    }
+
+    private double numberStep(NumberSetting setting) {
+        double range = setting.getMax() - setting.getMin();
+        if (setting.getName().equalsIgnoreCase("X") || setting.getName().equalsIgnoreCase("Y")) return 1.0;
+        if (Math.rint(setting.getMin()) == setting.getMin() && Math.rint(setting.getMax()) == setting.getMax()) {
+            return range >= 100.0 ? 10.0 : 1.0;
+        }
+        if (range <= 0.0) return 0.01;
+        double raw = range / 100.0;
+        double magnitude = Math.pow(10.0, Math.floor(Math.log10(raw)));
+        double normalized = raw / magnitude;
+        double multiplier = normalized <= 1.0 ? 1.0 : normalized <= 2.0 ? 2.0 : normalized <= 5.0 ? 5.0 : 10.0;
+        return Math.max(0.01, multiplier * magnitude);
+    }
+
+    private void updateNumberFromMouse(NumberSetting setting, double mouseX, int trackLeft, int trackRight) {
+        if (!setting.isAvailable()) return;
+        double trackWidth = Math.max(1.0, trackRight - trackLeft);
+        double fraction = Math.max(0.0, Math.min(1.0, (mouseX - trackLeft) / trackWidth));
+        double value = setting.getMin() + (setting.getMax() - setting.getMin()) * fraction;
+        setting.setValue(Math.max(setting.getMin(), Math.min(setting.getMax(), value)));
+    }
+
+    private void beginStringEdit(StringSetting setting) {
+        editingStringSetting = setting;
+        editingStringDraft = new StringBuilder(setting.getValue());
+        listeningKeybind = null;
+    }
+
+    private void finishStringEdit(boolean commit) {
+        if (editingStringSetting == null) return;
+        if (commit && editingStringDraft != null) editingStringSetting.setValue(editingStringDraft.toString());
+        editingStringSetting = null;
+        editingStringDraft = null;
     }
 
     /**
@@ -382,14 +581,34 @@ public final class ClickGuiScreen extends Screen {
 
     /** True while ClickGUI is consuming keyboard input for key capture or text search. */
     public boolean isConsumingKeyboardInput() {
-        return listeningKeybind != null || (searchBox != null && searchBox.isFocused());
+        return listeningKeybind != null || editingStringSetting != null || (searchBox != null && searchBox.isFocused());
     }
 
     @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        // Minecraft 26.4 reports physical SDL scancodes; only persisted keybinds use GLFW values.
+        int physicalScancode = event.key();
+        if (editingStringSetting != null) {
+            if (physicalScancode == InputConstants.KEY_ESCAPE) {
+                finishStringEdit(false);
+                return true;
+            }
+            if (physicalScancode == InputConstants.KEY_RETURN) {
+                finishStringEdit(true);
+                return true;
+            }
+            if (physicalScancode == InputConstants.KEY_BACKSPACE && editingStringDraft != null && editingStringDraft.length() > 0) {
+                int start = editingStringDraft.offsetByCodePoints(editingStringDraft.length(), -1);
+                editingStringDraft.delete(start, editingStringDraft.length());
+                return true;
+            }
+            if (physicalScancode == InputConstants.KEY_DELETE && editingStringDraft != null) {
+                editingStringDraft.setLength(0);
+                return true;
+            }
+            return true;
+        }
+
         if (listeningKeybind != null) {
-            // KeyEvent.key() is the physical SDL scancode in Minecraft 26.4.
-            // Convert it back to GLFW before persisting, matching Desktop Client values.
-            int physicalScancode = event.key();
             if (physicalScancode == InputConstants.KEY_ESCAPE) {
                 listeningKeybind = null;
                 return true;
@@ -406,12 +625,27 @@ public final class ClickGuiScreen extends Screen {
                 listeningKeybind = null;
                 return true;
             }
+            return true;
         }
-        if (settingsModule != null && event.key() == InputConstants.KEY_ESCAPE) {
+        if (settingsModule != null && physicalScancode == InputConstants.KEY_ESCAPE) {
+            finishStringEdit(false);
             settingsModule = null;
+            draggingNumberSetting = null;
             return true;
         }
         return super.keyPressed(event);
     }
+
+    @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+        if (editingStringSetting != null && editingStringDraft != null) {
+            String text = event.codepointAsString();
+            if (event.isAllowedChatCharacter() && text != null && editingStringDraft.length() + text.length() <= 128) {
+                editingStringDraft.append(text);
+            }
+            return true;
+        }
+        return super.charTyped(event);
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 }

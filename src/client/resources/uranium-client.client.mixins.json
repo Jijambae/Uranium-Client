@@ -1,23 +1,27 @@
 {
-	"required": true,
-	"package": "com.example.client.mixin",
-	"compatibilityLevel": "JAVA_25",
-	"client": [
-		"ExampleClientMixin",
-		"KeyboardInputMixin",
-		"LevelChunkMixin",
-		"MouseInputMixin",
-		"MovementControlMixin",
-		"NoFallPacketMixin",
-		"NoSlowMixin",
-		"LocalPlayerNoSlowInvoker",
-		"StepHeightMixin",
-		"LocalPlayerMixin"
-	],
-	"injectors": {
-		"defaultRequire": 1
-	},
-	"overwrites": {
-		"requireAnnotations": true
-	}
+    "required":  true,
+    "package":  "com.example.client.mixin",
+    "compatibilityLevel":  "JAVA_25",
+    "client":  [
+                   "ExampleClientMixin",
+                   "KeyboardInputMixin",
+                   "LevelChunkMixin",
+                   "MouseInputMixin",
+                   "MovementControlMixin",
+                   "NoFallPacketMixin",
+                   "NoSlowMixin",
+                   "LocalPlayerNoSlowInvoker",
+                   "FreecamEntityMixin",
+                   "FreecamCameraViewMixin",
+                   "FreecamPlayerInputMixin",
+                   "StepHeightMixin",
+                   "FreecamSmoothMovementMixin",
+                   "LocalPlayerMixin"
+               ],
+    "injectors":  {
+                      "defaultRequire":  1
+                  },
+    "overwrites":  {
+                       "requireAnnotations":  true
+                   }
 }

@@ -95,15 +95,15 @@ public final class XrayMenuScreen extends Screen {
         button(g, right + 12, top + 222, 87, 27, "Help");
         button(g, right + 107, top + 222, RIGHT_W - 119, 27, "Close");
         button(g, right + 12, top + 255, RIGHT_W - 24, 27, showActiveOres ? "All blocks" : "Active ores (" + activeOreTypes + ")");
-        GuiText.draw(g, font, showActiveOres ? "Click row: disable  |  Dot: color" : "Click row: toggle  |  Click dot: color", right + 12, top + 290, 0xFFB7BEC9);
-        GuiText.draw(g, font, "Scan radius: " + (int)distance + " chunks", right + 12, top + 304, 0xFF78B7FF);
+        GuiText.draw(g, font, showActiveOres ? "Click row: disable  |  Dot: color" : "Click row: toggle  |  Dot L/R: color", right + 12, top + 290, 0xFFB7BEC9);
+        GuiText.draw(g, font, "Radius: " + (int)distance + " chunks", right + 12, top + 304, 0xFF78B7FF);
         if (showHelp) {
             roundRect(g, left + 24, top + 95, right + RIGHT_W - 24, top + 225, 12, 0xFF17131F);
             roundRect(g, left + 34, top + 96, right + RIGHT_W - 34, top + 98, 1, 0xFFB36BFF);
             GuiText.draw(g, font, "Xray block list", left + 38, top + 110, 0xFFFFFFFF);
             GuiText.draw(g, font, "Search: diamond, iron, lapis, алмаз, железо.", left + 38, top + 132, 0xFFD0D5DE);
             GuiText.draw(g, font, "Enable blocks to scan and outline them.", left + 38, top + 148, 0xFFD0D5DE);
-            GuiText.draw(g, font, "Click the color square to cycle colors.", left + 38, top + 164, 0xFFD0D5DE);
+            GuiText.draw(g, font, "Left/right-click the color square to cycle colors.", left + 38, top + 164, 0xFFD0D5DE);
             GuiText.draw(g, font, "Add Looking at uses your crosshair target.", left + 38, top + 180, 0xFFD0D5DE);
             GuiText.draw(g, font, "Click Help again to close this panel.", left + 38, top + 196, 0xFF78B7FF);
         }
@@ -126,7 +126,10 @@ public final class XrayMenuScreen extends Screen {
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (super.mouseClicked(event, doubleClick)) return true;
-        if (event.button() != 1) return false;
+        boolean leftClick = event.isLeftMouse();
+        boolean rightClick = event.isRightMouse();
+        if (!leftClick && !rightClick) return false;
+
         int totalW = LEFT_W + RIGHT_W + 12;
         int left = (width - totalW) / 2, top = (height - PANEL_H) / 2;
         int right = left + LEFT_W + 12;
@@ -142,23 +145,41 @@ public final class XrayMenuScreen extends Screen {
                 XrayBlockCatalog.Entry entry = entries.get(index);
                 XrayBlockSelection.Style old = styleFor(entry.id());
                 if (x >= left + LEFT_W - 28) {
-                    int next = nextColor(old.argb());
+                    int next = rightClick ? previousColor(old.argb()) : nextColor(old.argb());
                     XrayBlockSelection.set(entry.id(), new XrayBlockSelection.Style(old.visible(), true, next));
                 } else {
                     XrayBlockSelection.set(entry.id(), new XrayBlockSelection.Style(!old.visible(), true, old.argb()));
                     if (showActiveOres && !isOre(entry.id().getPath())) return true;
                 }
                 XrayScanner.reset();
-                if (showActiveOres && !XrayBlockSelection.isVisible(entry.id())) { scroll = Math.max(0, Math.min(scroll, filtered().size() - 8)); }
+                if (showActiveOres && !XrayBlockSelection.isVisible(entry.id())) {
+                    scroll = Math.max(0, Math.min(scroll, filtered().size() - 8));
+                }
                 return true;
             }
         }
+
         if (x >= right + 12 && x <= right + RIGHT_W - 12) {
+            // Right-click is reserved for reversible value controls; action buttons stay left-click only.
+            if (y >= top + 145 && y < top + 172) {
+                XrayModule module = XrayModule.getInstance();
+                if (module != null) module.setShowLava(!module.isShowLava());
+                return true;
+            }
+            if (y >= top + 179 && y < top + 206) {
+                XrayModule module = XrayModule.getInstance();
+                if (module != null) {
+                    int current = (int) Math.round(module.getDistanceChunks());
+                    int next = rightClick ? (current <= 1 ? 16 : current - 1)
+                            : (current >= 16 ? 1 : current + 1);
+                    module.setDistanceChunks(next);
+                }
+                return true;
+            }
+            if (!leftClick) return false;
             if (y >= top + 42 && y < top + 69) { addSelected(entries); return true; }
             if (y >= top + 74 && y < top + 101) { addInHand(); return true; }
             if (y >= top + 106 && y < top + 133) { addLookingAt(); return true; }
-            if (y >= top + 145 && y < top + 172) { XrayModule m = XrayModule.getInstance(); if (m != null) m.setShowLava(!m.isShowLava()); return true; }
-            if (y >= top + 179 && y < top + 206) { XrayModule m = XrayModule.getInstance(); if (m != null) m.setDistanceChunks(m.getDistanceChunks() >= 16 ? 1 : m.getDistanceChunks() + 1); return true; }
             if (y >= top + 222 && y < top + 249) {
                 if (x < right + 103) showHelp = !showHelp; else onClose();
                 return true;
@@ -175,6 +196,20 @@ public final class XrayMenuScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (verticalAmount == 0.0) return true;
+        int totalW = LEFT_W + RIGHT_W + 12;
+        int left = (width - totalW) / 2, top = (height - PANEL_H) / 2;
+        int right = left + LEFT_W + 12;
+        if (mouseX >= right + 12 && mouseX <= right + RIGHT_W - 12
+                && mouseY >= top + 179 && mouseY < top + 206) {
+            XrayModule module = XrayModule.getInstance();
+            if (module != null) {
+                int current = (int) Math.round(module.getDistanceChunks());
+                int next = Math.max(1, Math.min(16, current + (verticalAmount > 0.0 ? 1 : -1)));
+                module.setDistanceChunks(next);
+            }
+            return true;
+        }
         int max = Math.max(0, filtered().size() - 8);
         scroll = Math.max(0, Math.min(max, scroll - (int)Math.signum(verticalAmount) * 3));
         return true;
@@ -213,7 +248,15 @@ public final class XrayMenuScreen extends Screen {
     private boolean isOre(String path) {
         return path.contains("_ore") || path.endsWith("ore") || path.contains("ancient_debris");
     }
-    private int nextColor(int current) { for (int i = 0; i < COLORS.length; i++) if (COLORS[i] == current) return COLORS[(i + 1) % COLORS.length]; return COLORS[0]; }
+    private int nextColor(int current) {
+        for (int i = 0; i < COLORS.length; i++) if (COLORS[i] == current) return COLORS[(i + 1) % COLORS.length];
+        return COLORS[0];
+    }
+    private int previousColor(int current) {
+        for (int i = 0; i < COLORS.length; i++) if (COLORS[i] == current) return COLORS[Math.floorMod(i - 1, COLORS.length)];
+        return COLORS[COLORS.length - 1];
+    }
+
     private List<XrayBlockCatalog.Entry> filtered() {
         List<XrayBlockCatalog.Entry> entries = XrayBlockCatalog.search(searchBox == null ? "" : searchBox.getValue());
         if (!showActiveOres) return entries;
