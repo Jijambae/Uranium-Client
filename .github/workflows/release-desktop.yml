@@ -101,7 +101,7 @@ jobs:
           tagName: desktop-v__VERSION__
           releaseName: Uranium Control v__VERSION__
           releaseBody: |
-            Uranium Control v0.2.3 - Stable release.
+            Uranium Control v0.2.4 - Stable release.
 
             Stage29.8 highlights:
             - Bounded and time-limited Stable manifest checks.
