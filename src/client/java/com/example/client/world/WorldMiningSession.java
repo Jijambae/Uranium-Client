@@ -25,12 +25,23 @@ public final class WorldMiningSession {
             }
             owner = requestedOwner;
             target = position.immutable();
-            if (!minecraft.gameMode.startDestroyBlock(position, face)) {
+            boolean started = minecraft.gameMode.startDestroyBlock(position, face);
+            if (!started) {
+                com.example.TemplateMod.LOGGER.warn(
+                        "VeinMiner diagnostic: startDestroyBlock returned false for {} (owner='{}').",
+                        position, requestedOwner);
                 reset();
                 return;
             }
+            if ("vein_miner".equals(requestedOwner)) {
+                com.example.TemplateMod.LOGGER.info(
+                        "VeinMiner diagnostic: startDestroyBlock accepted target {} face={}.",
+                        position, face);
+            }
         }
 
+        // Multiple client-side progress updates in one tick reduce avoidable per-block
+        // overhead. The server still validates each block-break action and may reject it.
         int calls = Math.max(1, Math.min(5, continueCalls));
         for (int i = 0; i < calls; i++) {
             if (minecraft.level.getBlockState(position).isAir()) {
@@ -42,6 +53,10 @@ public final class WorldMiningSession {
         }
 
         if (minecraft.level.getBlockState(position).isAir()) {
+            if ("vein_miner".equals(requestedOwner)) {
+                com.example.TemplateMod.LOGGER.info(
+                        "VeinMiner diagnostic: target {} became air on the client.", position);
+            }
             reset();
         }
     }

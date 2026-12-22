@@ -1,3 +1,4 @@
+
 package com.example.client.mixin;
 
 import com.example.client.core.ClientCore;
@@ -11,8 +12,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MouseHandler.class)
 public abstract class MouseInputMixin {
-    @Inject(method = "onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V", at = @At("HEAD"))
-    private void templateMod$onButton(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
-        ClientCore.getEventBus().post(new MouseInputEvent(window, button, action));
+
+    @Inject(
+            method = "onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V",
+            at = @At("HEAD")
+    )
+    private void templateMod$onButton(
+            long window,
+            MouseButtonInfo button,
+            int action,
+            CallbackInfo ci
+    ) {
+        ClientCore.getEventBus().post(
+                new MouseInputEvent(window, button, action)
+        );
     }
 }
