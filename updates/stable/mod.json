@@ -1,4 +1,4 @@
-﻿{
+{
     "schemaVersion":  1,
     "component":  "mod",
     "channel":  "stable",
@@ -11,3 +11,4 @@
     "fabricLoader":  "0.20.1",
     "modId":  "uranium-client"
 }
+
