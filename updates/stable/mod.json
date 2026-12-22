@@ -1,13 +1,13 @@
 {
-  "schemaVersion": 1,
-  "component": "mod",
-  "channel": "stable",
-  "version": "1.0.0",
-  "publishedAt": "2026-12-19T22:19:26Z",
-  "notes": "Первый стабильный выпуск Uranium Client для Minecraft 26.4. Fabric mod ID: uranium-client.",
-  "downloadUrl": "https://github.com/Jijambae/Uranium-Client/releases/download/mod-v1.0.0/uranium-client-1.0.0.jar",
-  "sha256": "5a162f204001b27d7a2d656af4ed7cf3641032a0b189c490eff4d5231bd2aefc",
-  "minecraftVersion": "26.4",
-  "fabricLoader": "0.20.1",
-  "modId": "uranium-client"
+    "schemaVersion":  1,
+    "component":  "mod",
+    "channel":  "stable",
+    "version":  "1.0.1",
+    "publishedAt":  "2026-12-22T01:11:44Z",
+    "notes":  "Первый стабильный выпуск Uranium Client для Minecraft 26.4. Fabric mod ID: uranium-client.",
+    "downloadUrl":  "https://github.com/Jijambae/Uranium-Client/releases/download/mod-v1.0.1/uranium-client-1.0.1.jar",
+    "sha256":  "104d069d9dadece6a59ddf8c455cbc6777d0b798593eb2d5af6890219c51c9d0",
+    "minecraftVersion":  "26.4",
+    "fabricLoader":  "0.20.1",
+    "modId":  "uranium-client"
 }
