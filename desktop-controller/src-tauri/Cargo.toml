@@ -1,6 +1,6 @@
 [package]
 name = "uranium-control"
-version = "0.2.3"
+version = "0.2.4"
 description = "Uranium Minecraft client desktop controller"
 authors = ["Uranium"]
 edition = "2021"
