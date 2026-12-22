@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -16,7 +17,94 @@ function App(){
  const addLog=(line:string)=>setLogs(old=>[...old.slice(-119),`${new Date().toLocaleTimeString()}  ${line}`]);
  const checkUpdates=async()=>{setUpdateBusy(true);setUpdateError("");setUpdateResults(null);try{const results=await checkForUpdates({mod:modCurrentVersion});setUpdateResults(results);const available=results.filter(item=>item.updateAvailable);addLog(available.length?`Найдены обновления: ${available.map(x=>`${x.component} ${x.latestVersion}`).join(", ")}`:"Проверка обновлений завершена · установлены актуальные версии");}catch(e){const message=(e as Error).message;setUpdateError(message);addLog(`Проверка обновлений: ${message}`)}finally{setUpdateBusy(false)}};
  const inspectMinecraftFolder=async()=>{setMinecraftDirError("");setMinecraftStatus(null);setModInstallMessage("");if(!minecraftDir.trim()){setMinecraftDirError("Укажи путь к папке Minecraft.");return}try{const result=await inspectMinecraftDirectory(minecraftDir.trim());setMinecraftStatus(result);addLog(`Каталог Minecraft проверен · найдено файлов Uranium: ${result.existingModFiles.length}`)}catch(e){setMinecraftDirError((e as Error).message);addLog(`Проверка папки Minecraft: ${(e as Error).message}`)}};
- const runModInstall=async(item:ComponentUpdate)=>{if(item.component!=="mod")return;const manifest:ModInstallerManifest={version:item.manifest.version,downloadUrl:item.manifest.downloadUrl,sha256:item.manifest.sha256,minecraftVersion:item.manifest.minecraftVersion??"",fabricLoader:item.manifest.fabricLoader??"",modId:item.manifest.modId??""};if(!minecraftDir.trim()){setMinecraftDirError("Укажи путь к папке Minecraft.");return}const approved=window.confirm(`Установить Uranium Client ${manifest.version} в:\n${minecraftDir}\n\nПеред установкой закрой Minecraft. Остальные моды и конфигурации не изменяются. Предыдущие JAR-файлы Uranium будут сохранены в резервной копии. Продолжить?`);if(!approved)return;setModInstallBusy(true);setMinecraftDirError("");setModInstallMessage("");try{const installedDir=minecraftDir.trim();const result=await installMinecraftMod(installedDir,manifest);localStorage.setItem("uranium-installed-mod-version:"+installedDir,result.version);setModCurrentVersion(result.version);const backupText=result.backupDir?` Резервная копия: ${result.backupDir}`:" Предыдущих файлов Uranium не было.";setModInstallMessage(`Установлена версия ${result.version}: ${result.installedFile}.${backupText}`);setMinecraftStatus(await inspectMinecraftDirectory(minecraftDir.trim()));addLog(`Uranium Client ${result.version} установлен · SHA-256 проверен`)}catch(e){const message=(e as Error).message;setMinecraftDirError(message);addLog(`Ошибка установки мода: ${message}`)}finally{setModInstallBusy(false);void refreshModBackups()}}; const refreshModBackups=async()=>{setModBackupBusy(true);try{const result=await getModBackups();setModBackups(result)}catch(e){const message=(e as Error).message;setModBackupMessage(message);addLog(`Не удалось получить резервные копии: ${message}`)}finally{setModBackupBusy(false)}};
+ const runModInstall = async (item: ComponentUpdate) => {
+    if (item.component !== "mod") return;
+
+    const manifest: ModInstallerManifest = {
+        version: item.manifest.version,
+        downloadUrl: item.manifest.downloadUrl,
+        sha256: item.manifest.sha256,
+        minecraftVersion: item.manifest.minecraftVersion ?? "",
+        fabricLoader: item.manifest.fabricLoader ?? "",
+        modId: item.manifest.modId ?? "",
+    };
+
+    if (!minecraftDir.trim()) {
+        setMinecraftDirError("Укажи путь к папке Minecraft.");
+        return;
+    }
+
+    const approved = window.confirm(
+        `Установить Uranium Client ${manifest.version} в:\n${minecraftDir}\n\n` +
+        "Перед установкой закрой Minecraft. Остальные моды и конфигурации не изменяются. " +
+        "Предыдущие JAR-файлы Uranium будут сохранены в резервной копии. Продолжить?"
+    );
+
+    if (!approved) return;
+
+    setModInstallBusy(true);
+    setMinecraftDirError("");
+    setModInstallMessage("");
+
+    try {
+        const installedDir = minecraftDir.trim();
+        const result = await installMinecraftMod(installedDir, manifest);
+
+        localStorage.setItem(
+            "uranium-installed-mod-version:" + installedDir,
+            result.version
+        );
+
+        setModCurrentVersion(result.version);
+
+        const backupText = result.backupDir
+            ? ` Резервная копия: ${result.backupDir}`
+            : " Предыдущих файлов Uranium не было.";
+
+        setModInstallMessage(
+            `Установлена версия ${result.version}: ${result.installedFile}.${backupText}`
+        );
+
+        setMinecraftStatus(await inspectMinecraftDirectory(installedDir));
+
+        addLog(
+            `Uranium Client ${result.version} установлен · SHA-256 проверен`
+        );
+
+    } catch (e: unknown) {
+        let message: string;
+
+        if (e instanceof Error) {
+            message = e.message;
+        } else if (typeof e === "string") {
+            message = e;
+        } else if (e === null || e === undefined) {
+            message = "Установщик вернул пустую ошибку (null/undefined).";
+        } else {
+            try {
+                message = JSON.stringify(e);
+            } catch {
+                message = String(e);
+            }
+        }
+
+        if (!message || message === "{}") {
+            message = "Не удалось определить причину ошибки установки.";
+        }
+
+        setMinecraftDirError(message);
+        setModInstallMessage("");
+
+        addLog(`Ошибка установки мода: ${message}`);
+
+        console.error("[Uranium Mod Installer] Installation failed:", e);
+
+    } finally {
+        setModInstallBusy(false);
+        void refreshModBackups();
+    }
+};
+const refreshModBackups=async()=>{setModBackupBusy(true);try{const result=await getModBackups();setModBackups(result)}catch(e){const message=(e as Error).message;setModBackupMessage(message);addLog(`Не удалось получить резервные копии: ${message}`)}finally{setModBackupBusy(false)}};
  const restoreBackup=async(backup:ModBackupInfo)=>{if(!minecraftDir.trim()){setModBackupMessage("Сначала укажи папку Minecraft.");return}const sourceNote=backup.minecraftDir?`\nИсходная папка: ${backup.minecraftDir}`:"\nЭто резервная копия старого формата: исходная папка в ней не записана. Проверь выбранный каталог.";const approved=window.confirm(`Восстановить ${backup.files.join(", ")} в:\n${minecraftDir}${sourceNote}\n\nТекущие JAR-файлы Uranium будут сохранены в отдельную резервную копию. Другие моды не изменяются. Продолжить?`);if(!approved)return;setModRestoreBusy(true);setModBackupMessage("");try{const result=await restoreModBackupFiles(minecraftDir.trim(),backup.backupDir);const restoredVersions=result.restoredFiles.map(name=>/^uranium-client-(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.jar$/.exec(name)).filter(Boolean);if(restoredVersions.length===1){const versionFile=result.restoredFiles.find(name=>/^uranium-client-(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.jar$/.test(name));if(versionFile){const version=versionFile.replace(/^uranium-client-/, "").replace(/\.jar$/, "");localStorage.setItem("uranium-installed-mod-version:"+minecraftDir.trim(),version);setModCurrentVersion(version)}}setMinecraftStatus(await inspectMinecraftDirectory(minecraftDir.trim()));await refreshModBackups();setModBackupMessage(`Восстановлено файлов: ${result.restoredFiles.length}.${result.rollbackBackupDir?` Текущая версия сохранена: ${result.rollbackBackupDir}`:""}`);addLog(`Восстановлена резервная копия Uranium · ${result.restoredFiles.join(", ")}`)}catch(e){const message=(e as Error).message;setModBackupMessage(message);addLog(`Ошибка восстановления Uranium: ${message}`)}finally{setModRestoreBusy(false)}};
  const notify=async(title:string,body:string)=>{setToast({title,body});window.setTimeout(()=>setToast(current=>current?.title===title&&current.body===body?null:current),4000);if(!prefsRef.current.windowsNotifications)return;try{let granted=await isPermissionGranted();if(!granted)granted=(await requestPermission())==="granted";if(granted)sendNotification({title,body});}catch{/* Notifications are optional; in-app toast remains available. */}};
  const updatePrefs=(patch:Partial<typeof prefs>)=>setPrefs(old=>({...old,...patch}));
@@ -33,12 +121,12 @@ function App(){
    const discover=async()=>{
      if(stopped||manualPause.current||status==="online"||busy||autoBusy.current||Date.now()<nextRetryAt.current)return;
      autoBusy.current=true;
-     try{
+    try{
        const found=await invoke<{url:string;token:string}|null>("discover_minecraft_bridge");
        if(!stopped&&found?.url&&found?.token){await connectWithCredentials(found.url,found.token,true);}
        else {autoBusy.current=false;const attempt=retryAttempt+1;setRetryAttempt(attempt);const delay=[2000,4000,8000,15000,30000][Math.min(attempt-1,4)];nextRetryAt.current=Date.now()+delay;setStatus(attempt>1?"reconnecting":"waiting");}
      }catch{autoBusy.current=false;const attempt=retryAttempt+1;setRetryAttempt(attempt);nextRetryAt.current=Date.now()+[2000,4000,8000,15000,30000][Math.min(attempt-1,4)];setStatus("reconnecting");}
-   };
+  };
    void discover();
    const timer=window.setInterval(discover,1000);
    return()=>{stopped=true;window.clearInterval(timer)};
@@ -86,7 +174,6 @@ function Preference({label,description,value,onChange}:{label:string;description
 function SettingControl({setting:s,onChange}:{setting:SettingInfo;onChange:(v:any)=>void}){const [text,setText]=useState(String(s.value??""));const [number,setNumber]=useState(Number(s.value)||0);const [capturing,setCapturing]=useState(false);useEffect(()=>setText(String(s.value??"")),[s.value]);useEffect(()=>setNumber(Number(s.value)||0),[s.value]);const disabled=!s.available;
  return <div className={`setting-row ${disabled?"disabled":""}`}><div className="setting-meta"><b>{s.name}</b><small>{s.description||s.id}</small></div><div className="setting-input">{s.type==="boolean"?<button className={`toggle ${s.value?"on":""}`} disabled={disabled} onClick={()=>onChange(!s.value)}><span/></button>:s.type==="number"?<div className="number-control"><input type="range" min={s.min??0} max={s.max??100} step="any" value={number} disabled={disabled} onChange={e=>setNumber(Number(e.target.value))} onPointerUp={()=>onChange(number)}/><input className="number-value" type="number" min={s.min} max={s.max} value={number} disabled={disabled} onChange={e=>setNumber(Number(e.target.value))} onBlur={()=>{if(number!==Number(s.value))onChange(number)}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}/></div>:s.type==="mode"?<select disabled={disabled} value={String(s.value??"")} onChange={e=>onChange(e.target.value)}>{(s.options||[]).map(o=><option key={o}>{o}</option>)}</select>:s.type==="multi_select"?<details className="multi-select"><summary>{Array.isArray(s.value)?`${s.value.length} выбрано`:"Выбрать"}<ChevronDown size={13}/></summary><div className="multi-options">{(s.options||[]).map(o=><label key={o}><input type="checkbox" checked={(s.value||[]).includes(o)} onChange={e=>onChange(e.target.checked?[...(s.value||[]),o]:(s.value||[]).filter((x:string)=>x!==o))}/>{o}</label>)}</div></details>:s.type==="color"?<div className="color-control"><input type="color" value={colorToHex(s.value)} disabled={disabled} onChange={e=>onChange(hexToColor(e.target.value))}/><code>{colorToHex(s.value).toUpperCase()}</code></div>:s.type==="keybind"?<KeybindEditor value={Number(s.value)} disabled={disabled} capturing={capturing} setCapturing={setCapturing} onChange={onChange}/> :<input className="text-value" value={text} disabled={disabled} onChange={e=>setText(e.target.value)} onBlur={()=>{if(text!==String(s.value))onChange(text)}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}/>}</div></div>
 }
-
 const GLFW_KEYS:Record<string,number>={Space:32,Escape:256,Enter:257,Tab:258,Backspace:259,Insert:260,Delete:261,ArrowRight:262,ArrowLeft:263,ArrowDown:264,ArrowUp:265,PageUp:266,PageDown:267,Home:268,End:269,CapsLock:280,ScrollLock:281,NumLock:282,PrintScreen:283,Pause:284,Minus:45,Equal:61,BracketLeft:91,BracketRight:93,Backslash:92,Semicolon:59,Quote:39,Backquote:96,Comma:44,Period:46,Slash:47,ShiftLeft:340,ControlLeft:341,AltLeft:342,MetaLeft:343,ShiftRight:344,ControlRight:345,AltRight:346,MetaRight:347,ContextMenu:348,NumpadEnter:335,NumpadAdd:334,NumpadSubtract:333,NumpadMultiply:332,NumpadDivide:331,NumpadDecimal:330};
 for(let i=0;i<=9;i++)GLFW_KEYS[`Digit${i}`]=48+i;for(let i=0;i<26;i++)GLFW_KEYS[`Key${String.fromCharCode(65+i)}`]=65+i;for(let i=1;i<=12;i++)GLFW_KEYS[`F${i}`]=289+i;
 function keyLabel(value:number){if(value===-1)return "Не назначена";if(value>=65&&value<=90)return String.fromCharCode(value);if(value>=48&&value<=57)return String.fromCharCode(value);if(value>=290&&value<=301)return `F${value-289}`;return ({32:"Space",256:"Esc",257:"Enter",258:"Tab",259:"Backspace",260:"Insert",261:"Delete",262:"→",263:"←",264:"↓",265:"↑"} as Record<number,string>)[value]||`Key ${value}`}
