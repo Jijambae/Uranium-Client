@@ -24,6 +24,20 @@ function fail(message) {
   throw new Error(`[Desktop Release Validation] ${message}`);
 }
 
+function parseStableSemver(value, label) {
+  if (typeof value !== "string" || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) {
+    fail(`${label} must be a stable MAJOR.MINOR.PATCH version.`);
+  }
+  return value.split(".").map(Number);
+}
+
+function compareSemver(left, right) {
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] < right[index] ? -1 : 1;
+  }
+  return 0;
+}
+
 const packageJson = readJson("desktop-controller/package.json");
 const packageLock = readJson("desktop-controller/package-lock.json");
 const tauriConfig = readJson("desktop-controller/src-tauri/tauri.conf.json");
@@ -34,9 +48,7 @@ const cargoLock = readText("desktop-controller/src-tauri/Cargo.lock");
 const gradleProperties = readText("gradle.properties");
 
 const desktopVersion = packageJson.version;
-if (!desktopVersion || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(desktopVersion)) {
-  fail("package.json must contain a stable MAJOR.MINOR.PATCH version.");
-}
+parseStableSemver(desktopVersion, "package.json version");
 
 if (packageLock.version !== desktopVersion) {
   fail(`package-lock.json top-level version (${packageLock.version}) does not match package.json (${desktopVersion}).`);
@@ -47,7 +59,7 @@ if (packageLock.packages?.[""]?.version !== desktopVersion) {
 }
 
 if (tauriConfig.version !== desktopVersion) {
-  fail(`tauri.conf.json version (${tauriConfig.version}) does not match ${desktopVersion}.`);
+  fail(`tauri.conf.json version (${tauriConfig.version}) does not match package.json (${desktopVersion}).`);
 }
 
 const cargoTomlMatch = /^\[package\]\s*[\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(cargoToml);
@@ -83,6 +95,9 @@ if (!modVersionMatch || !minecraftVersionMatch || !loaderVersionMatch) {
   fail("gradle.properties is missing version, minecraft_version or loader_version.");
 }
 
+const sourceModVersion = parseStableSemver(modVersionMatch[1], "gradle.properties version");
+const publishedModVersion = parseStableSemver(modManifest.version, "Stable mod manifest version");
+
 if (
   modManifest.schemaVersion !== 1 ||
   modManifest.component !== "mod" ||
@@ -92,8 +107,10 @@ if (
   fail("updates/stable/mod.json has an unexpected schema, component, channel or mod ID.");
 }
 
-if (modManifest.version !== modVersionMatch[1]) {
-  fail(`Stable mod manifest version (${modManifest.version}) does not match gradle.properties (${modVersionMatch[1]}).`);
+// The source tree may intentionally be ahead of the latest published release.
+// The stable manifest must never point to a version newer than the source.
+if (compareSemver(publishedModVersion, sourceModVersion) > 0) {
+  fail(`Stable mod manifest version (${modManifest.version}) is newer than gradle.properties (${modVersionMatch[1]}).`);
 }
 
 if (modManifest.minecraftVersion !== minecraftVersionMatch[1]) {
@@ -121,5 +138,5 @@ if (Number.isNaN(Date.parse(modManifest.publishedAt))) {
 }
 
 console.log(
-  `[Desktop Release Validation] OK: Desktop ${desktopVersion}; Fabric mod ${modManifest.version}; Minecraft ${modManifest.minecraftVersion}; Fabric Loader ${modManifest.fabricLoader}.`,
+  `[Desktop Release Validation] OK: Desktop ${desktopVersion}; source Fabric mod ${modVersionMatch[1]}; latest published Fabric mod ${modManifest.version}; Minecraft ${modManifest.minecraftVersion}; Fabric Loader ${modManifest.fabricLoader}.`,
 );

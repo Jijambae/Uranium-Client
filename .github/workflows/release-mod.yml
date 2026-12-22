@@ -125,7 +125,23 @@ jobs:
 
           echo 'Production JAR verified.'
 
-      - name: Create non-Latest GitHub Release and upload JAR
+      - name: Calculate production JAR SHA-256
+        id: digest
+        shell: bash
+        env:
+          JAR_PATH: ${{ steps.metadata.outputs.jar_path }}
+        run: |
+          set -euo pipefail
+          MOD_SHA256="$(sha256sum "$JAR_PATH" | awk '{print $1}')"
+          if [[ ! "$MOD_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Invalid SHA-256 generated for $JAR_PATH" >&2
+            exit 1
+          fi
+          echo "sha256=$MOD_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Production JAR SHA-256: $MOD_SHA256"
+
+      - name: Create, publish or recover GitHub Release
+        id: release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -136,6 +152,7 @@ jobs:
           JAR_PATH: ${{ steps.metadata.outputs.jar_path }}
           MINECRAFT_VERSION: ${{ steps.metadata.outputs.minecraft_version }}
           FABRIC_LOADER_VERSION: ${{ steps.metadata.outputs.fabric_loader_version }}
+          BUILD_SHA256: ${{ steps.digest.outputs.sha256 }}
         run: |
           set -euo pipefail
 
@@ -151,22 +168,26 @@ jobs:
           EOF
           )"
 
-          # Reuse an existing draft after a failed attempt; never overwrite a published release.
-          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > release.json 2>/dev/null; then
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > release.json 2>release-api-error.txt; then
             RELEASE_ID="$(jq -r '.id' release.json)"
             IS_DRAFT="$(jq -r '.draft' release.json)"
-            if [[ "$IS_DRAFT" != "true" ]]; then
-              echo "Release $TAG already exists and is published. Refusing to overwrite it." >&2
+            if [[ ! "$RELEASE_ID" =~ ^[0-9]+$ ]] || [[ "$IS_DRAFT" != "true" && "$IS_DRAFT" != "false" ]]; then
+              echo "GitHub API returned an invalid release response." >&2
+              cat release.json >&2
               exit 1
             fi
-            echo "Reusing existing draft release $TAG (ID $RELEASE_ID)."
+            echo "Found existing release $TAG (draft=$IS_DRAFT, ID=$RELEASE_ID)."
           else
-            if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
-              echo "Git tag $TAG already exists, but no matching GitHub Release was found." >&2
-              echo 'Resolve the existing tag before retrying this workflow.' >&2
+            API_ERROR="$(cat release-api-error.txt)"
+            if [[ "$API_ERROR" != *"HTTP 404"* && "$API_ERROR" != *"(HTTP 404)"* ]]; then
+              echo "GitHub API failed while looking up release $TAG; this is not a confirmed 404." >&2
+              cat release-api-error.txt >&2
               exit 1
             fi
-
+            if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "Git tag $TAG exists but its GitHub Release is missing. Refusing to recreate it." >&2
+              exit 1
+            fi
             gh api "repos/${GITHUB_REPOSITORY}/releases" \
               -X POST \
               -F "tag_name=${TAG}" \
@@ -176,38 +197,220 @@ jobs:
               -F draft=true \
               -F prerelease=false \
               -f make_latest=false > release.json
-
             RELEASE_ID="$(jq -r '.id' release.json)"
+            IS_DRAFT=true
             echo "Created draft release $TAG (ID $RELEASE_ID)."
           fi
 
-          # Remove a same-named asset from a reused draft so retries remain safe.
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
-            --jq ".[] | select(.name == \"${JAR_NAME}\") | .id" > existing_asset_ids.txt
-          while IFS= read -r ASSET_ID; do
-            if [[ -n "$ASSET_ID" ]]; then
-              gh api "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" -X DELETE
-            fi
-          done < existing_asset_ids.txt
+          if [[ "$IS_DRAFT" == "true" ]]; then
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              --jq ".[] | select(.name == \"${JAR_NAME}\") | .id" > existing_asset_ids.txt
+            while IFS= read -r ASSET_ID; do
+              if [[ -n "$ASSET_ID" ]]; then
+                gh api "repos/${GITHUB_REPOSITORY}/releases/assets/${ASSET_ID}" -X DELETE
+              fi
+            done < existing_asset_ids.txt
 
-          gh release upload "$TAG" "$JAR_PATH" --clobber
+            gh release upload "$TAG" "$JAR_PATH" --clobber
 
-          # Explicitly set make_latest=false so a mod release cannot replace
-          # the separate Uranium Control Desktop release as repository Latest.
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-            -X PATCH \
-            -F draft=false \
-            -F prerelease=false \
-            -f make_latest=false > published-release.json
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+              -X PATCH \
+              -F draft=false \
+              -F prerelease=false \
+              -f make_latest=false > published-release.json
+            echo "Published release $TAG."
+          else
+            echo "Recovery mode: published release is immutable; its existing asset will be verified and used."
+          fi
 
-          PUBLISHED_TAG="$(jq -r '.tag_name' published-release.json)"
-          PUBLISHED_DRAFT="$(jq -r '.draft' published-release.json)"
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > final-release.json
+          PUBLISHED_TAG="$(jq -r '.tag_name' final-release.json)"
+          PUBLISHED_DRAFT="$(jq -r '.draft' final-release.json)"
           if [[ "$PUBLISHED_TAG" != "$TAG" || "$PUBLISHED_DRAFT" != "false" ]]; then
             echo 'GitHub Release verification failed.' >&2
-            cat published-release.json >&2
+            cat final-release.json >&2
             exit 1
           fi
 
-          echo "Published: $(jq -r '.html_url' published-release.json)"
+          echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "Published: $(jq -r '.html_url' final-release.json)"
           echo "Asset: $JAR_NAME"
           echo 'make_latest was explicitly set to false.'
+
+      - name: Verify published asset and automatically update stable manifest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MOD_VERSION: ${{ steps.metadata.outputs.mod_version }}
+          MOD_ID: ${{ steps.metadata.outputs.mod_id }}
+          TAG: ${{ steps.metadata.outputs.tag }}
+          JAR_NAME: ${{ steps.metadata.outputs.jar_name }}
+          MINECRAFT_VERSION: ${{ steps.metadata.outputs.minecraft_version }}
+          FABRIC_LOADER_VERSION: ${{ steps.metadata.outputs.fabric_loader_version }}
+          BUILD_SHA256: ${{ steps.digest.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+
+          VERIFY_DIR="$(mktemp -d)"
+          trap 'rm -rf "$VERIFY_DIR"' EXIT
+
+          # Always verify the actual published asset. This also supports reruns
+          # after a release was published but the manifest update failed.
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$JAR_NAME" \
+            --dir "$VERIFY_DIR"
+
+          PUBLISHED_JAR="$VERIFY_DIR/$JAR_NAME"
+          if [[ ! -f "$PUBLISHED_JAR" ]]; then
+            echo "Published release asset is missing: $JAR_NAME" >&2
+            exit 1
+          fi
+
+          PUBLISHED_SHA256="$(sha256sum "$PUBLISHED_JAR" | awk '{print $1}')"
+          if [[ ! "$PUBLISHED_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Invalid SHA-256 for published asset." >&2
+            exit 1
+          fi
+
+          # A published release is immutable. On recovery, trust only its
+          # downloaded asset after checking the embedded Fabric metadata.
+          python3 - "$PUBLISHED_JAR" "$MOD_ID" "$MOD_VERSION" <<'PY'
+          import json
+          import sys
+          import zipfile
+
+          jar_path, expected_id, expected_version = sys.argv[1:]
+          with zipfile.ZipFile(jar_path) as jar:
+              metadata = json.loads(jar.read("fabric.mod.json").decode("utf-8"))
+          if metadata.get("id") != expected_id:
+              raise SystemExit(f"Published JAR mod ID mismatch: {metadata.get('id')!r}")
+          if metadata.get("version") != expected_version:
+              raise SystemExit(f"Published JAR version mismatch: {metadata.get('version')!r}")
+          print(f"Published JAR metadata verified: {expected_id} v{expected_version}")
+          PY
+
+          echo "Published asset SHA-256: $PUBLISHED_SHA256"
+          echo "Build artifact SHA-256:  $BUILD_SHA256"
+          if [[ "$PUBLISHED_SHA256" != "$BUILD_SHA256" ]]; then
+            echo "NOTICE: published asset differs byte-for-byte from this rerun's build."
+            echo "The immutable published asset hash will be written to the manifest."
+          fi
+
+          # Rebase on latest main, then ensure this run is not about to publish
+          # an older source version over a newer commit.
+          git fetch origin main
+          git rebase origin/main
+
+          CURRENT_VERSION="$(awk -F= '$1 == "version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
+          CURRENT_MINECRAFT_VERSION="$(awk -F= '$1 == "minecraft_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
+          CURRENT_FABRIC_LOADER_VERSION="$(awk -F= '$1 == "loader_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
+
+          if [[ "$CURRENT_VERSION" != "$MOD_VERSION" ]]; then
+            echo "Source version changed during release: workflow=$MOD_VERSION, main=$CURRENT_VERSION." >&2
+            echo "Refusing to write a stale manifest. Dispatch the release for the current main version." >&2
+            exit 1
+          fi
+          if [[ "$CURRENT_MINECRAFT_VERSION" != "$MINECRAFT_VERSION" ]]; then
+            echo "Minecraft version changed during release: workflow=$MINECRAFT_VERSION, main=$CURRENT_MINECRAFT_VERSION." >&2
+            echo "Refusing to write a manifest with stale Minecraft metadata." >&2
+            exit 1
+          fi
+          if [[ "$CURRENT_FABRIC_LOADER_VERSION" != "$FABRIC_LOADER_VERSION" ]]; then
+            echo "Fabric Loader version changed during release: workflow=$FABRIC_LOADER_VERSION, main=$CURRENT_FABRIC_LOADER_VERSION." >&2
+            echo "Refusing to write a manifest with stale Fabric Loader metadata." >&2
+            exit 1
+          fi
+
+          python3 - "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
+            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from datetime import datetime, timezone
+
+          (version, mod_id, tag, jar_name, minecraft_version,
+           fabric_loader_version, sha256) = sys.argv[1:]
+
+          def semver_tuple(value):
+              if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+                  raise SystemExit(f"Invalid stable SemVer: {value!r}")
+              return tuple(int(part) for part in value.split("."))
+
+          path = "updates/stable/mod.json"
+          with open(path, "r", encoding="utf-8-sig") as file:
+              manifest = json.load(file)
+
+          current_manifest_version = manifest.get("version", "")
+          if current_manifest_version and semver_tuple(current_manifest_version) > semver_tuple(version):
+              raise SystemExit(
+                  f"Refusing to downgrade stable manifest from {current_manifest_version} to {version}."
+              )
+
+          manifest.update({
+              "schemaVersion": 1,
+              "component": "mod",
+              "channel": "stable",
+              "version": version,
+              "publishedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+              "downloadUrl": (
+                  f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/"
+                  f"{tag}/{jar_name}"
+              ),
+              "sha256": sha256,
+              "minecraftVersion": minecraft_version,
+              "fabricLoader": fabric_loader_version,
+              "modId": mod_id,
+          })
+
+          with open(path, "w", encoding="utf-8", newline="\n") as file:
+              json.dump(manifest, file, ensure_ascii=False, indent=4)
+              file.write("\n")
+
+          print(f"Updated {path} for {mod_id} {version}")
+          print(f"Published asset SHA-256: {sha256}")
+          PY
+
+          python3 - "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
+            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+
+          version, mod_id, tag, jar_name, mc, loader, expected_sha = sys.argv[1:]
+          with open("updates/stable/mod.json", "r", encoding="utf-8") as file:
+              manifest = json.load(file)
+
+          expected_url = (
+              f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/"
+              f"{tag}/{jar_name}"
+          )
+          checks = {
+              "version": manifest.get("version") == version,
+              "modId": manifest.get("modId") == mod_id,
+              "Minecraft": manifest.get("minecraftVersion") == mc,
+              "Fabric Loader": manifest.get("fabricLoader") == loader,
+              "download URL": manifest.get("downloadUrl") == expected_url,
+              "SHA-256": manifest.get("sha256") == expected_sha
+                  and re.fullmatch(r"[a-f0-9]{64}", manifest.get("sha256", "")) is not None,
+          }
+          failed = [name for name, ok in checks.items() if not ok]
+          if failed:
+              raise SystemExit("Generated manifest validation failed: " + ", ".join(failed))
+          print("Generated stable manifest validated successfully.")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/stable/mod.json
+
+          if git diff --cached --quiet; then
+            echo "Stable manifest already matches the published asset; no commit needed."
+          else
+            git commit -m "chore(release): sync mod manifest ${MOD_VERSION}"
+            git push origin HEAD:main
+            echo "Stable manifest committed and pushed to main."
+          fi
