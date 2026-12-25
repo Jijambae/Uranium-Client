@@ -3,6 +3,7 @@ package com.example;
 import net.fabricmc.api.ModInitializer;
 
 import net.minecraft.resources.Identifier;
+import com.example.advancedmining.AdvancedMiningServerService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,7 @@ public class TemplateMod implements ModInitializer {
 		// Proceed with mild caution.
 
 		LOGGER.info("Uranium Client initialized.");
+		AdvancedMiningServerService.initialize();
 	}
 
 	public static Identifier id(String path) {

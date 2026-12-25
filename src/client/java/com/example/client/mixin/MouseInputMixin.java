@@ -1,4 +1,3 @@
-
 package com.example.client.mixin;
 
 import com.example.client.core.ClientCore;
@@ -15,7 +14,8 @@ public abstract class MouseInputMixin {
 
     @Inject(
             method = "onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V",
-            at = @At("HEAD")
+            at = @At("HEAD"),
+            cancellable = true
     )
     private void templateMod$onButton(
             long window,
@@ -23,8 +23,8 @@ public abstract class MouseInputMixin {
             int action,
             CallbackInfo ci
     ) {
-        ClientCore.getEventBus().post(
-                new MouseInputEvent(window, button, action)
-        );
+        MouseInputEvent event = new MouseInputEvent(window, button, action);
+        ClientCore.getEventBus().post(event);
+        if (event.isCancelled()) ci.cancel();
     }
 }

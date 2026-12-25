@@ -24,7 +24,7 @@ import com.example.client.module.hud.ArmorHUDModule;
 import com.example.client.module.hud.ActiveModulesHUDModule;
 import com.example.client.world.WorldActionCoordinator;
 import com.example.client.module.world.AutoMineModule;
-import com.example.client.module.world.VeinMinerModule;
+import com.example.client.module.world.AdvancedMiningModule;
 import com.example.client.module.world.FastBreakModule;
 import com.example.client.module.world.AutoToolModule;
 import com.example.client.module.world.FastPlaceModule;
@@ -115,7 +115,7 @@ public final class ClientCore {
         MODULE_MANAGER.register(new ArmorHUDModule());
         MODULE_MANAGER.register(new ActiveModulesHUDModule());
         MODULE_MANAGER.register(new AutoMineModule());
-        MODULE_MANAGER.register(new VeinMinerModule());
+        MODULE_MANAGER.register(new AdvancedMiningModule());
         MODULE_MANAGER.register(new FastBreakModule());
         MODULE_MANAGER.register(new AutoToolModule());
         MODULE_MANAGER.register(new FastPlaceModule());
