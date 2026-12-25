@@ -101,14 +101,14 @@ jobs:
           tagName: desktop-v__VERSION__
           releaseName: Uranium Control v__VERSION__
           releaseBody: |
-            Uranium Control v0.2.5 - Stable release.
+            Uranium Control v0.2.6 - Stable release.
 
-            Stage29.8 highlights:
-            - Bounded and time-limited Stable manifest checks.
-            - Strict versioned GitHub Release URL validation for the Fabric mod.
-            - Minecraft Java-process guard and JAR archive structure checks before installation.
-            - Backup inventory and guarded restore with rollback protection.
-            - CI validation for Desktop metadata and the published Fabric mod manifest.
+            Stage36 AdvancedMining highlights:
+            - Server-authoritative mining jobs for supported singleplayer and multiplayer servers.
+            - VEIN, BRANCH and EXCAVATE modes with bounded job sizes and reach checks.
+            - Scheduled mining and excavation work with per-player and global tick budgets.
+            - Vanilla block destruction path for normal drops, experience and tool durability.
+            - Improved tool-break handling and client menu/disconnect safety.
             - Signed Tauri updater; installation starts only after user confirmation.
           releaseDraft: true
           prerelease: false
