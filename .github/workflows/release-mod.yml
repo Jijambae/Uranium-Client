@@ -238,6 +238,17 @@ jobs:
           echo "Asset: $JAR_NAME"
           echo 'make_latest was explicitly set to false.'
 
+      - name: Diagnose checkout state before manifest sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Git status before isolated manifest sync:"
+          git status --short
+          echo "Tracked unstaged paths:"
+          git diff --name-only
+          echo "Staged paths:"
+          git diff --cached --name-only
+
       - name: Verify published asset and automatically update stable manifest
         shell: bash
         env:
@@ -255,7 +266,7 @@ jobs:
           VERIFY_DIR="$(mktemp -d)"
           trap 'rm -rf "$VERIFY_DIR"' EXIT
 
-          # Always verify the actual published asset. This also supports reruns
+          # Verify the actual published asset. This also supports recovery reruns
           # after a release was published but the manifest update failed.
           gh release download "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
@@ -274,8 +285,6 @@ jobs:
             exit 1
           fi
 
-          # A published release is immutable. On recovery, trust only its
-          # downloaded asset after checking the embedded Fabric metadata.
           python3 - "$PUBLISHED_JAR" "$MOD_ID" "$MOD_VERSION" <<'PY'
           import json
           import sys
@@ -298,48 +307,56 @@ jobs:
             echo "The immutable published asset hash will be written to the manifest."
           fi
 
-          # Rebase on latest main, then ensure this run is not about to publish
-          # an older source version over a newer commit.
-          git fetch origin main
-          git rebase origin/main
+          # Never rebase the build/release checkout: build tools or earlier steps
+          # may leave it dirty. Use a separate clean worktree based on latest main.
+          SYNC_ROOT="$(mktemp -d "${RUNNER_TEMP}/uranium-manifest-sync.XXXXXX")"
+          MANIFEST_WORKTREE="$SYNC_ROOT/worktree"
+          cleanup() {
+            git worktree remove --force "$MANIFEST_WORKTREE" >/dev/null 2>&1 || true
+            rm -rf "$SYNC_ROOT"
+            rm -rf "$VERIFY_DIR"
+          }
+          trap cleanup EXIT
 
-          CURRENT_VERSION="$(awk -F= '$1 == "version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
-          CURRENT_MINECRAFT_VERSION="$(awk -F= '$1 == "minecraft_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
-          CURRENT_FABRIC_LOADER_VERSION="$(awk -F= '$1 == "loader_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' gradle.properties)"
+          git fetch origin main
+          git worktree add --detach "$MANIFEST_WORKTREE" origin/main
+
+          CURRENT_VERSION="$(awk -F= '$1 == "version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' "$MANIFEST_WORKTREE/gradle.properties")"
+          CURRENT_MINECRAFT_VERSION="$(awk -F= '$1 == "minecraft_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' "$MANIFEST_WORKTREE/gradle.properties")"
+          CURRENT_FABRIC_LOADER_VERSION="$(awk -F= '$1 == "loader_version" { sub(/^[^=]*=/, ""); gsub(/\r/, ""); print; exit }' "$MANIFEST_WORKTREE/gradle.properties")"
 
           if [[ "$CURRENT_VERSION" != "$MOD_VERSION" ]]; then
-            echo "Source version changed during release: workflow=$MOD_VERSION, main=$CURRENT_VERSION." >&2
+            echo "Source version changed during release: workflow=$MOD_VERSION, latest main=$CURRENT_VERSION." >&2
             echo "Refusing to write a stale manifest. Dispatch the release for the current main version." >&2
             exit 1
           fi
           if [[ "$CURRENT_MINECRAFT_VERSION" != "$MINECRAFT_VERSION" ]]; then
-            echo "Minecraft version changed during release: workflow=$MINECRAFT_VERSION, main=$CURRENT_MINECRAFT_VERSION." >&2
+            echo "Minecraft version changed during release: workflow=$MINECRAFT_VERSION, latest main=$CURRENT_MINECRAFT_VERSION." >&2
             echo "Refusing to write a manifest with stale Minecraft metadata." >&2
             exit 1
           fi
           if [[ "$CURRENT_FABRIC_LOADER_VERSION" != "$FABRIC_LOADER_VERSION" ]]; then
-            echo "Fabric Loader version changed during release: workflow=$FABRIC_LOADER_VERSION, main=$CURRENT_FABRIC_LOADER_VERSION." >&2
+            echo "Fabric Loader version changed during release: workflow=$FABRIC_LOADER_VERSION, latest main=$CURRENT_FABRIC_LOADER_VERSION." >&2
             echo "Refusing to write a manifest with stale Fabric Loader metadata." >&2
             exit 1
           fi
 
-          python3 - "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
-            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" <<'PY'
+          python3 - "$MANIFEST_WORKTREE/updates/stable/mod.json" "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
+            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" "$GITHUB_REPOSITORY" <<'PY'
           import json
           import os
           import re
           import sys
           from datetime import datetime, timezone
 
-          (version, mod_id, tag, jar_name, minecraft_version,
-           fabric_loader_version, sha256) = sys.argv[1:]
+          (path, version, mod_id, tag, jar_name, minecraft_version,
+           fabric_loader_version, sha256, repository) = sys.argv[1:]
 
           def semver_tuple(value):
               if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
                   raise SystemExit(f"Invalid stable SemVer: {value!r}")
               return tuple(int(part) for part in value.split("."))
 
-          path = "updates/stable/mod.json"
           with open(path, "r", encoding="utf-8-sig") as file:
               manifest = json.load(file)
 
@@ -355,10 +372,7 @@ jobs:
               "channel": "stable",
               "version": version,
               "publishedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-              "downloadUrl": (
-                  f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/"
-                  f"{tag}/{jar_name}"
-              ),
+              "downloadUrl": f"https://github.com/{repository}/releases/download/{tag}/{jar_name}",
               "sha256": sha256,
               "minecraftVersion": minecraft_version,
               "fabricLoader": fabric_loader_version,
@@ -369,25 +383,21 @@ jobs:
               json.dump(manifest, file, ensure_ascii=False, indent=4)
               file.write("\n")
 
-          print(f"Updated {path} for {mod_id} {version}")
+          print(f"Updated stable manifest for {mod_id} {version}")
           print(f"Published asset SHA-256: {sha256}")
           PY
 
-          python3 - "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
-            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" <<'PY'
+          python3 - "$MANIFEST_WORKTREE/updates/stable/mod.json" "$MOD_VERSION" "$MOD_ID" "$TAG" "$JAR_NAME" \
+            "$MINECRAFT_VERSION" "$FABRIC_LOADER_VERSION" "$PUBLISHED_SHA256" "$GITHUB_REPOSITORY" <<'PY'
           import json
-          import os
           import re
           import sys
 
-          version, mod_id, tag, jar_name, mc, loader, expected_sha = sys.argv[1:]
-          with open("updates/stable/mod.json", "r", encoding="utf-8") as file:
+          path, version, mod_id, tag, jar_name, mc, loader, expected_sha, repository = sys.argv[1:]
+          with open(path, "r", encoding="utf-8") as file:
               manifest = json.load(file)
 
-          expected_url = (
-              f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/"
-              f"{tag}/{jar_name}"
-          )
+          expected_url = f"https://github.com/{repository}/releases/download/{tag}/{jar_name}"
           checks = {
               "version": manifest.get("version") == version,
               "modId": manifest.get("modId") == mod_id,
@@ -403,14 +413,18 @@ jobs:
           print("Generated stable manifest validated successfully.")
           PY
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add updates/stable/mod.json
+          git -C "$MANIFEST_WORKTREE" config user.name "github-actions[bot]"
+          git -C "$MANIFEST_WORKTREE" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$MANIFEST_WORKTREE" add -- updates/stable/mod.json
 
-          if git diff --cached --quiet; then
+          if git -C "$MANIFEST_WORKTREE" diff --cached --quiet; then
             echo "Stable manifest already matches the published asset; no commit needed."
           else
-            git commit -m "chore(release): sync mod manifest ${MOD_VERSION}"
-            git push origin HEAD:main
+            git -C "$MANIFEST_WORKTREE" commit -m "chore(release): sync mod manifest ${MOD_VERSION}"
+            if ! git -C "$MANIFEST_WORKTREE" push origin HEAD:main; then
+              echo "Manifest commit was not pushed. No changes were forced or discarded." >&2
+              echo "A concurrent main-branch update may have occurred; rerun this workflow to retry from latest main." >&2
+              exit 1
+            fi
             echo "Stable manifest committed and pushed to main."
           fi
